@@ -3,3 +3,6 @@ target/
 .cache/
 compile_commands.json
 .DS_Store
+/engines/aria2-next
+/engines/aria2-next.exe
+/engines/*.part

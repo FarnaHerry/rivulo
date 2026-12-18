@@ -9,6 +9,15 @@ repo        = "https://github.com/FarnaHerry/rivulo"
 [toolchain]
 default = "llvm@22.1.8"
 
+[target.'cfg(windows)'.build]
+ldflags = ["-lws2_32"]
+
+[dependencies.compat]
+websocket = "12.0.1"
+
+[dependencies.nlohmann]
+json = "3.12.0"
+
 # Enable when the first HUI window is added.
 # [dependencies]
 # huxerui = { path = "../HuxerUI" }

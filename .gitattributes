@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# mcpp regenerates this file with a trailing section separator.
+mcpp.lock whitespace=-blank-at-eof
