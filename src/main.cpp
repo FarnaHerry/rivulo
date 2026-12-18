@@ -1,6 +1,11 @@
 #include <cstdio>
 #ifdef _WIN32
 #include <cstdlib>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 import std;
@@ -108,15 +113,57 @@ int download(rivulo::DownloadEngine& engine, std::string url, const fs::path& ou
     }
 }
 
-fs::path stateDirectory() {
+fs::path enginePath() {
 #ifdef _WIN32
-    auto envPath = [](const wchar_t* key) -> fs::path {
+    std::wstring buffer(32768, L'\0');
+    DWORD count = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (!count || count >= buffer.size()) throw std::runtime_error("Unknown executable path");
+    buffer.resize(count);
+    auto bin = fs::path(buffer).parent_path();
+    const auto name = "aria2-next.exe";
+#else
+#ifdef __APPLE__
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buffer(size);
+    if (_NSGetExecutablePath(buffer.data(), &size)) throw std::runtime_error("Unknown executable path");
+    auto bin = fs::canonical(buffer.data()).parent_path();
+#else
+    auto bin = fs::canonical("/proc/self/exe").parent_path();
+#endif
+    const auto name = "aria2-next";
+#endif
+    auto bundled = bin / "engines" / name;
+    if (fs::is_regular_file(bundled)) return bundled;
+    // Only search the source tree for mcpp development builds, never the caller's cwd.
+    for (auto dir = bin; dir.has_relative_path(); dir = dir.parent_path()) {
+        if (dir.filename() == "target" && fs::is_regular_file(dir.parent_path() / "mcpp.toml"))
+            return dir.parent_path() / "engines" / name;
+    }
+    return bundled;
+}
+
+#ifdef _WIN32
+fs::path envPath(const wchar_t* key) {
         wchar_t* path = nullptr;
         std::size_t length = 0;
         if (_wdupenv_s(&path, &length, key)) return {};
         std::unique_ptr<wchar_t, decltype(&std::free)> holder(path, &std::free);
         return length > 1 ? fs::path(path) : fs::path{};
-    };
+}
+#endif
+
+fs::path downloads() {
+#ifdef _WIN32
+    return envPath(L"USERPROFILE") / "Downloads";
+#else
+    if (auto home = std::getenv("HOME")) return fs::path(home) / "Downloads";
+    return {};
+#endif
+}
+
+fs::path stateDirectory() {
+#ifdef _WIN32
     if (auto path = envPath(L"RIVULO_STATE_DIR"); !path.empty()) return path;
     if (auto path = envPath(L"LOCALAPPDATA"); !path.empty()) return path / "Rivulo";
 #else
@@ -132,13 +179,12 @@ fs::path stateDirectory() {
 #pragma comment(linker, "/subsystem:windows")
 #pragma comment(linker, "/entry:wmainCRTStartup")
 int wmain(int argc, wchar_t** argv) try {
-    const auto exe = fs::path("engines/aria2-next.exe");
 #else
 int main(int argc, char** argv) try {
-    const auto exe = fs::path("engines/aria2-next");
 #endif
+    const auto exe = enginePath();
     if (argc == 1) {
-        return rivulo::ui::run();
+        return rivulo::ui::run(exe, stateDirectory(), downloads());
     }
     auto arg = [&](int index) {
         auto text = fs::path(argv[index]).u8string();

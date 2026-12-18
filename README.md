@@ -1,28 +1,28 @@
 # Rivulo
 
-Rivulo 是使用 C++23 和 mcpp 构建的开源桌面下载器。控制台支持 HTTP(S) 单文件下载和后台多任务队列。
+Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(S) 多任务下载、暂停和继续、取消、重试、历史记录、搜索、筛选与明暗主题。点击「新建下载」填写地址、文件名和保存位置。移除记录不会删除本地文件。
 
 ## 构建与运行
 
-安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git 和 Python 3.10+ 后，从仓库根目录构建。无参数启动 HuxerUI 窗口，当前里程碑仅用示例任务预览列表、筛选、搜索和明暗主题。
+安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git、Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，从仓库根目录构建。无参数启动 HuxerUI 窗口。
 
 ```sh
 python scripts/setup_hui.py
+python scripts/fetch_engine.py
 mcpp build
 mcpp run
 ```
 
 准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 WiX 打包插件，避开上游失效的 curl 下载地址。Windows 安装程序计划使用 NSIS。
 
-下载功能需要 Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 安装引擎。脚本按 [校验清单](engines/checksums.sha256) 获取本机版本并校验 SHA-256。初次安装后可离线启动引擎。
+脚本按 [校验清单](engines/checksums.sha256) 获取本机版本并校验 SHA-256。初次安装后可离线启动引擎。以下命令可单独验证控制台下载。
 
 ```sh
-python scripts/fetch_engine.py
 mcpp run -- engine
 mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/download/v3.1.5/aria2-next-3.1.5-checksums.sha256 target/example.sha256
 ```
 
-仅从可信的仓库根目录运行，程序会启动当前目录下的 `engines/aria2-next[.exe]`。下载命令的最后一个参数是新文件路径，已有文件不会覆盖。Windows 默认把引擎状态放在 `%LOCALAPPDATA%\Rivulo\aria2-state`。可用 `RIVULO_STATE_DIR` 指定独立的状态根目录，避免多个进程共用。
+程序从可执行文件旁的 `engines/` 启动引擎，开发构建也会检查源码根目录下的 `engines/`。下载命令的最后一个参数是新文件路径，已有文件不会覆盖。Windows 默认把引擎状态放在 `%LOCALAPPDATA%\Rivulo\aria2-state`。可用 `RIVULO_STATE_DIR` 指定独立的状态根目录。
 
 ## 后台队列
 

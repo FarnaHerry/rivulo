@@ -35,7 +35,31 @@ std::string filename(const Download& task) {
   return {name.begin(), name.end()};
 }
 
+namespace fs = std::filesystem;
+
+std::string displayPath(const fs::path& path) {
+  auto bytes = path.u8string();
+  return {bytes.begin(), bytes.end()};
+}
+
+fs::path asPath(const std::string& value) {
+  return std::u8string(value.begin(), value.end());
+}
+
+struct Startup {
+  fs::path exe, root, downloads;
+};
+Startup startup;
+std::unique_ptr<DownloadService> service;
+
 struct Model {
+  struct Summary { int group; std::string name; };
+  std::map<Id, Summary, std::greater<>> summaries;
+  huxerui::State<bool> adding{false};
+  huxerui::State<std::string> error{std::string{}};
+  huxerui::State<TextEditingValue> folder{TextEditingValue::FromText(displayPath(startup.downloads))};
+  std::vector<FileReference> grants;
+
   std::map<Id, huxerui::State<Download>, std::greater<>> rows;
   huxerui::State<unsigned> revision{0};
   huxerui::State<int> filter{0};
@@ -44,6 +68,7 @@ struct Model {
   huxerui::State<std::uint64_t> rate{0};
 
   void update(Download row) {
+    summaries[row.id] = {group(row.status.state), filename(row)};
     auto it = rows.find(row.id);
     if (it == rows.end()) {
       rows.emplace(row.id, huxerui::State<Download>(row));
@@ -64,6 +89,70 @@ View Head(std::string title, float size, Color color) {
       .Style({Font::System(size).WithWeight(FontWeight::SemiBold), color});
 }
 
+
+View ActionButton(Id id, Action action, std::string label, Color color) {
+  return Text(label).With(Padding(8), Foreground(color), FontSize(14), Focusable(true),
+                          Semantics{.role = SemanticRole::Button, .label = label})
+      .OnClick([id, action] { service->command(id, action); });
+}
+
+[[huxerui::composable]]
+View NewTask(ModelPtr model) {
+  auto url = UseState(TextEditingValue{});
+  auto name = UseState(TextEditingValue{});
+  auto picker = UseService<FilePicker>();
+  auto scope = UseTaskScope();
+  const auto& c = UseTheme().colors;
+  return Column {
+    Head("新建下载", 21, c.on_surface),
+    TextField(url).Label("下载地址").Placeholder("https://")
+        .OnChanged([url](const TextEditingValue& text) { url = text; }),
+    TextField(name).Label("文件名").Placeholder("留空时从地址提取")
+        .OnChanged([name](const TextEditingValue& text) { name = text; }),
+    Row {
+      TextField(model->folder).Label("保存位置")
+          .OnChanged([model](const TextEditingValue& text) { model->folder = text; }).With(Grow()),
+      Button("浏览").With(Enabled(picker->CanOpenDirectories(true))).OnClick([scope, picker, model] {
+        scope.Launch([picker, model]() -> Task<void> {
+          auto selected = co_await picker->OpenDirectoryAsync(true);
+          if (selected && selected->AsFile()) {
+            model->folder = TextEditingValue::FromText(selected->AsFile()->Path());
+            model->grants.push_back(*selected);
+          }
+        });
+      }),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+    Row {
+      Spacer(),
+      Chip("取消").OnChanged([model](bool) { model->adding = false; model->error = std::string{}; }),
+      Button("开始下载").OnClick([model, url, name] {
+        auto link = url->text;
+        if (!link.starts_with("http://") && !link.starts_with("https://")) {
+          model->error = std::string("请输入 HTTP 或 HTTPS 地址");
+          return;
+        }
+        auto file = name->text;
+        if (file.empty()) {
+          auto base = link.substr(0, link.find_first_of("?#"));
+          file = base.substr(base.rfind('/') + 1);
+          if (file.empty()) file = "download";
+        }
+        auto folder = asPath(model->folder->text);
+        if (!folder.is_absolute() || file == "." || file == ".." ||
+            file.find_first_of("/\\:\r\n") != std::string::npos) {
+          model->error = std::string("请使用绝对目录和有效的文件名");
+          return;
+        }
+        service->add(link, folder / asPath(file));
+        model->error = std::string{};
+        model->filter = 0;
+        model->query = TextEditingValue{};
+        model->adding = false;
+      }),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+  }.With(Spacing(15), Padding(22), CornerRadius(16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
 [[huxerui::composable]]
 View TaskRow(ModelPtr model, Id id) {
   if (!model->rows.contains(id)) return View{};
@@ -76,6 +165,10 @@ View TaskRow(ModelPtr model, Id id) {
   if (s.state == Status::removed) desc = "已取消";
   if (s.state == Status::downloading) desc += "   " + bytes(s.speed) + "/s";
   auto size = s.total ? bytes(s.completed) + "  /  " + bytes(s.total) : bytes(s.completed);
+  if (s.speed && s.total > s.completed) {
+    auto remaining = (s.total - s.completed) / s.speed;
+    size += std::format("    剩余 {}:{:02}", remaining / 60, remaining % 60);
+  }
   auto suffix = row.path.extension().u8string();
   std::string ext(suffix.begin(), suffix.end());
   ext = ext.size() > 1 && ext.size() <= 5 && std::ranges::all_of(ext, [](unsigned char ch) {
@@ -98,7 +191,16 @@ View TaskRow(ModelPtr model, Id id) {
         Spacer(),
         Text(s.total ? std::format("{:.0f}%", ratio * 100) : "—"),
       }.With(Foreground(c.on_surface_variant), FontSize(12)),
+      Text(displayPath(row.path.parent_path())).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
+          .With(FontSize(12), Foreground(c.on_surface_variant)),
     }.With(Spacing(8), Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
+    Column {
+      row.active() ? (s.state == Status::paused ? ActionButton(id, Action::resume, "继续", c.primary)
+                                                : ActionButton(id, Action::pause, "暂停", c.primary))
+                   : (s.state == Status::complete ? View{} : ActionButton(id, Action::retry, "重试", c.primary)),
+      row.active() ? ActionButton(id, Action::cancel, "取消", c.error)
+                   : ActionButton(id, Action::forget, "移除记录", c.on_surface_variant),
+    }.With(CrossAlign(CrossAxisAlignment::Center)),
   }.With(Padding(18), Spacing(16), Background(c.surface), CornerRadius(14), CrossAlign(CrossAxisAlignment::Center));
 }
 
@@ -120,11 +222,11 @@ View Desktop(ModelPtr model, huxerui::State<bool> dark) {
   (void)model->revision.Get();
   std::array<int, 6> counts{};
   std::vector<Id> visible;
-  for (const auto& [id, item] : model->rows) {
-    int index = group(item->status.state);
+  for (const auto& [id, item] : model->summaries) {
+    int index = item.group;
     ++counts[0];
     ++counts[index];
-    if ((!filter || index == filter) && filename(item.Get()).contains(model->query->text)) visible.push_back(id);
+    if ((!filter || index == filter) && item.name.contains(model->query->text)) visible.push_back(id);
   }
   if (!model->newest.Get()) std::ranges::reverse(visible);
   return Row {
@@ -135,6 +237,7 @@ View Desktop(ModelPtr model, huxerui::State<bool> dark) {
         Head("Rivulo", 22, c.on_surface),
       }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
       Spacer().With(Grow(0), Frame{.height = 14}),
+      Button("＋  新建下载").OnClick([model] { model->adding = true; }),
       Text("下载管理").With(FontSize(12), Foreground(c.on_surface_variant)),
       ForEach(std::array{0,1,2,3,4,5}, [=](int i) {
         auto fg = i == filter ? c.on_primary_container : c.on_surface;
@@ -160,9 +263,13 @@ View Desktop(ModelPtr model, huxerui::State<bool> dark) {
         Chip(model->newest.Get() ? "最新优先" : "最早优先")
             .OnChanged([model](bool) { model->newest = !model->newest.Get(); }),
       }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+      model->error->empty() ? View{} : View(Text(model->error).With(Foreground(c.error)).OnClick([model] {
+        model->error = std::string{};
+      })),
+      model->adding.Get() ? View(ScrollView {NewTask(model)}.With(Grow())) :
       visible.empty() ? View(Column {
         Spacer(),
-        Text("没有符合条件的任务").Align(TextAlign::Center).With(Foreground(c.on_surface_variant)),
+        Text(counts[0] ? "没有符合条件的任务" : "还没有下载任务，点击「新建下载」开始").Align(TextAlign::Center).With(Foreground(c.on_surface_variant)),
         Spacer(),
       }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch))) :
       VirtualList(visible, [model](Id id) { return TaskRow(model, id).Key(id); })
@@ -191,16 +298,29 @@ const Application application{
         .show_debug_overlay = false,
         .application_hooks = {[](ApplicationContext& context) {
           auto model = std::make_shared<Model>();
-          for (Id i = 1; i <= 24; ++i) {
-            Status state = i == 24 ? Status::downloading : i == 23 ? Status::paused : Status::complete;
-            model->update({i, "", std::format("Rivulo Preview - {:02}.zip", i), "",
-                           {state, i == 24 ? 62000000u : i == 23 ? 23000000u : 100000000u,
-                            100000000u, i == 24 ? 4300000u : 0u, ""}});
-          }
           context.Provide(model);
+          auto scope = UseApplicationTaskScope();
+          service = std::make_unique<DownloadService>(startup.exe, startup.root,
+              [scope, weak = std::weak_ptr<Model>(model)](Change change) {
+                scope.Post([weak, change = std::move(change)]() mutable {
+                  auto target = weak.lock();
+                  if (!target) return;
+                  if (change.task) target->update(std::move(*change.task));
+                  else if (change.forgotten) {
+                    target->rows.erase(change.forgotten);
+                    target->summaries.erase(change.forgotten);
+                    ++target->revision;
+                  } else target->error = change.error;
+                });
+              });
         }},
     },
 };
 
-export int run() { return RunApplication(); }
+export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads) {
+  startup = {exe, root, downloads};
+  int code = RunApplication();
+  service.reset();
+  return code;
+}
 }
