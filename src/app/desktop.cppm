@@ -1,0 +1,214 @@
+module;
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#include <cstdlib>
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "shell32.lib")
+#else
+#include <cerrno>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#endif
+#endif
+
+export module rivulo.desktop;
+import std;
+import nlohmann.json;
+
+namespace rivulo::desktop {
+namespace fs = std::filesystem;
+
+export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
+#ifdef _WIN32
+    // The tray uses TrackPopupMenuEx. Limit the optional theme override to this process.
+    using Version = LONG(WINAPI*)(OSVERSIONINFOW*);
+    using AppMode = int(WINAPI*)(int);
+    using Flush = void(WINAPI*)();
+    static auto version = reinterpret_cast<Version>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW os{sizeof(os)};
+    if (!version || version(&os) != 0 || os.dwBuildNumber < 18362) return;
+    static auto theme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!theme) return;
+    auto mode = reinterpret_cast<AppMode>(GetProcAddress(theme, MAKEINTRESOURCEA(135)));
+    auto flush = reinterpret_cast<Flush>(GetProcAddress(theme, MAKEINTRESOURCEA(136)));
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    if (!mode || !SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0)) return;
+    mode((contrast.dwFlags & HCF_HIGHCONTRASTON) ? 0 : follow ? 1 : dark ? 2 : 3);
+    if (flush) flush();
+#elif defined(__APPLE__)
+    // Ask AppKit to draw native menus with the same appearance as the window.
+    auto get = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
+    auto string = reinterpret_cast<id(*)(id, SEL, const char*)>(objc_msgSend);
+    auto lookup = reinterpret_cast<id(*)(id, SEL, id)>(objc_msgSend);
+    auto set = reinterpret_cast<void(*)(id, SEL, id)>(objc_msgSend);
+    id app = get(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+    if (follow) {
+        set(app, sel_registerName("setAppearance:"), nullptr);
+        return;
+    }
+    id name = string(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"),
+                     dark ? "NSAppearanceNameDarkAqua" : "NSAppearanceNameAqua");
+    id appearance = lookup(objc_getClass("NSAppearance"), sel_registerName("appearanceNamed:"), name);
+    if (appearance) set(app, sel_registerName("setAppearance:"), appearance);
+#else
+    (void)dark; // The StatusNotifier host renders DBusMenu on Linux.
+#endif
+}
+
+export enum class Browser { chrome, edge, chromium, firefox };
+export enum class Result { idle, preparing, missing, error, ready };
+export struct Installation {
+    Result result = Result::idle;
+    fs::path folder;
+    bool firefox = false;
+    bool operator==(const Installation&) const = default;
+};
+
+constexpr auto host = "io.github.farnaherry.rivulo";
+constexpr auto origin = "chrome-extension://dllnolbmaaleimcjeamjhaepbbbbiemd/";
+
+#ifdef _WIN32
+fs::path browserPath(Browser browser) {
+    auto suffix = browser == Browser::firefox ? LR"(Mozilla Firefox\firefox.exe)" :
+                  browser == Browser::edge ? LR"(Microsoft\Edge\Application\msedge.exe)" :
+                  browser == Browser::chrome ? LR"(Google\Chrome\Application\chrome.exe)" :
+                                              LR"(Chromium\Application\chrome.exe)";
+    for (auto var : {L"LOCALAPPDATA", L"ProgramFiles", L"ProgramFiles(x86)"}) {
+        wchar_t* raw = nullptr;
+        std::size_t length = 0;
+        if (_wdupenv_s(&raw, &length, var)) continue;
+        std::unique_ptr<wchar_t, decltype(&std::free)> dir(raw, std::free);
+        if (length > 1 && fs::is_regular_file(fs::path(raw) / suffix)) return fs::path(raw) / suffix;
+    }
+    return {};
+}
+
+bool open(const fs::path& file, const wchar_t* args = nullptr) {
+    return reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", file.c_str(), args,
+                                                        nullptr, SW_SHOWNORMAL)) > 32;
+}
+#else
+bool start(std::vector<std::string> args) {
+    std::vector<char*> argv;
+    for (auto& arg : args) argv.push_back(arg.data());
+    argv.push_back(nullptr);
+    pid_t pid;
+#ifdef __APPLE__
+    auto env = *_NSGetEnviron();
+#else
+    auto env = environ;
+#endif
+    if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), env)) return false;
+    std::thread([pid] {
+        while (waitpid(pid, nullptr, 0) == -1 && errno == EINTR) {}
+    }).detach();
+    return true;
+}
+#endif
+
+export constexpr std::array projects{"FarnaHerry/rivulo", "AnInsomniacy/aria2-next",
+                                     "mcpp-community/mcpp", "FarnaHerry/HuxerUI"};
+
+export bool projectPage(std::size_t index) {
+    auto url = std::string("https://github.com/") +
+        (index == projects.size() ? "FarnaHerry/rivulo/releases/latest" : projects.at(index));
+#ifdef _WIN32
+    return open(url);
+#elif defined(__APPLE__)
+    return start({"/usr/bin/open", url});
+#else
+    return start({"xdg-open", url});
+#endif
+}
+
+// Called only from an explicit browser selection. Keep unpacked files at a stable
+// path across versioned installs and ephemeral AppImage mounts.
+export Installation install(Browser browser, fs::path program, fs::path source, fs::path root) try {
+    auto i = static_cast<std::size_t>(browser);
+    bool firefox = browser == Browser::firefox;
+    auto url = firefox ? "about:debugging#/runtime/this-firefox" :
+               browser == Browser::edge ? "edge://extensions/" : "chrome://extensions/";
+    root = fs::absolute(root);
+#ifdef _WIN32
+    auto binary = browserPath(browser);
+    if (binary.empty()) return {Result::missing};
+    auto dest = root;
+#else
+    auto home = std::getenv("HOME");
+    if (!home || !*home) return {Result::error};
+#ifdef __APPLE__
+    auto product = std::array{"Google/Chrome", "Microsoft Edge", "Chromium", "Mozilla"}.at(i);
+    auto name = std::array{"Google Chrome.app", "Microsoft Edge.app", "Chromium.app", "Firefox.app"}.at(i);
+    auto binary = fs::path("/Applications") / name;
+    if (!fs::is_directory(binary)) binary = fs::path(home) / "Applications" / name;
+    if (!fs::is_directory(binary)) return {Result::missing};
+    auto dest = fs::path(home) / "Library/Application Support" / product;
+    if (source.parent_path().filename() == "MacOS") source = source.parent_path().parent_path() / "Resources/extension";
+#else
+    auto product = std::array{"google-chrome", "microsoft-edge", "chromium", "firefox"}.at(i);
+    auto config = std::getenv("XDG_CONFIG_HOME");
+    auto dest = (config && *config ? fs::path(config) : fs::path(home) / ".config") / product;
+    if (firefox) dest = fs::path(home) / ".mozilla";
+    auto binary = fs::path("/usr/bin") / product;
+    if (!fs::exists(binary)) binary = std::array{"/usr/bin/google-chrome-stable", "/usr/bin/microsoft-edge-stable",
+                                                  "/usr/bin/chromium-browser", "/usr/local/bin/firefox"}.at(i);
+    if (access(binary.c_str(), X_OK) != 0) return {Result::missing};
+    if (auto image = std::getenv("APPIMAGE"); image && *image && fs::is_regular_file(image)) program = image;
+#endif
+#endif
+    auto folder = root / (firefox ? "extension-firefox" : "extension");
+    for (auto file : {"manifest.json", "background.js", "icon16.png", "icon32.png", "icon48.png", "icon128.png",
+                      "_locales/en/messages.json", "_locales/zh_CN/messages.json"}) {
+        fs::create_directories((folder / file).parent_path());
+        auto from = firefox && std::string_view(file) == "manifest.json" ? "manifest.firefox.json" : file;
+        fs::copy_file(source / from, folder / file, fs::copy_options::overwrite_existing);
+    }
+    auto path = fs::absolute(program).u8string();
+    nlohmann::json doc = nlohmann::json::object();
+    doc["name"] = host;
+    doc["description"] = "Rivulo link inbox";
+    doc["type"] = "stdio";
+    doc["path"] = std::string(path.begin(), path.end());
+    if (firefox) doc["allowed_extensions"] = nlohmann::json::array({"rivulo@farnaherry.github.io"});
+    else doc["allowed_origins"] = nlohmann::json::array({origin});
+#ifdef _WIN32
+    dest /= firefox ? "FirefoxNativeMessagingHosts" : "NativeMessagingHosts";
+#elif defined(__APPLE__)
+    dest /= "NativeMessagingHosts";
+#else
+    dest /= firefox ? "native-messaging-hosts" : "NativeMessagingHosts";
+#endif
+    fs::create_directories(dest);
+    auto file = dest / (std::string(host) + ".json");
+    std::ofstream out(file, std::ios::binary);
+    out << doc.dump(2);
+    out.close();
+    if (!out) return {Result::error};
+#ifdef _WIN32
+    auto product = std::array{LR"(Google\Chrome)", LR"(Microsoft\Edge)", L"Chromium", L"Mozilla"}.at(i);
+    auto key = std::wstring(L"Software\\") + product + L"\\NativeMessagingHosts\\" + fs::path(host).wstring();
+    if (RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, REG_SZ, file.c_str(),
+                        static_cast<DWORD>((file.native().size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS)
+        return {Result::error};
+    bool opened = open(binary, fs::path(url).c_str());
+    open(folder);
+#elif defined(__APPLE__)
+    bool opened = start({"/usr/bin/open", "-a", binary.string(), "--args", url});
+    start({"/usr/bin/open", folder.string()});
+#else
+    bool opened = start({binary.string(), url});
+    start({"xdg-open", folder.string()});
+#endif
+    return {opened ? Result::ready : Result::error, folder, firefox};
+} catch (const std::exception&) {
+    return {Result::error};
+}
+}

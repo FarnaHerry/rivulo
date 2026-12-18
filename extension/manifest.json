@@ -1,7 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Rivulo",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2w0Uayb7D4MLdb/jr6P52KcISm7Pn7PgA1tez1XuMVZF0isX6thqnEed3SqfI64EKNZHPqZBn9u7YrUUScX6cYVdHsIMuKz0QbxLYFwJIF13XkfGPIMr0euMaSbqXJ6snBjxd945/I6Bfgu6VHX9pSAwuNu3J9Ah6X/sIwy7EmB2qUZoBycdWd5NE2OBUYBCaiBkEKRNQ0I5WUBtWfTlfVAeWlpXSSja6paLOfcEg0veNa1VAMTUyInXceb4vK7/crqQKaD9SwmbntVU6Y/ce36DzFS/9Jbs7j1hzjfZme7IxZa7D0qagw2bvdy/feoG3kQxN5nqCDMLNAVTIx9gbwIDAQAB",
+  "default_locale": "en",
+  "description": "__MSG_description__",
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "permissions": ["contextMenus", "nativeMessaging"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Rivulo" }

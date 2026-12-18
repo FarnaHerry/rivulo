@@ -1,9 +1,11 @@
 """Integration probe for a built Rivulo and its pinned engine. No external HTTP."""
+import base64
 import hashlib
 import json
 import queue
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -129,10 +131,28 @@ class EngineTest(unittest.TestCase):
 
         send("add", self.base + "/cli")
         data = json.dumps({"url": self.base + "/browser"}).encode()
-        result = send("chrome-extension://" + "a" * 32 + "/",
+        manifest = json.loads((ROOT / "extension/manifest.json").read_text("utf8"))
+        key = base64.b64decode(manifest["key"], validate=True)
+        digest = hashlib.sha256(key).hexdigest()[:32]
+        extension_id = "".join(chr(ord("a") + int(n, 16)) for n in digest)
+        origin = "chrome-extension://" + extension_id + "/"
+        self.assertIn(origin, (ROOT / "src/app/desktop.cppm").read_text("utf8"))
+        for size, file in manifest["icons"].items():
+            png = (ROOT / "extension" / file).read_bytes()
+            self.assertEqual(png[16:24], int(size).to_bytes(4, "big") * 2)
+        result = send(origin,
                       data=len(data).to_bytes(4, sys.byteorder) + data)
         self.assertEqual(int.from_bytes(result[:4], sys.byteorder), len(result) - 4)
         self.assertTrue(json.loads(result[4:])["queued"])
+        firefox = json.loads((ROOT / "extension/manifest.firefox.json").read_text("utf8"))
+        self.assertEqual(firefox["icons"], manifest["icons"])
+        self.assertEqual(firefox["background"]["scripts"], [manifest["background"]["service_worker"]])
+        addon_id = firefox["browser_specific_settings"]["gecko"]["id"]
+        payload = json.dumps({"url": self.base + "/firefox"}).encode()
+        reply = send(str(root / "io.github.farnaherry.rivulo.json"), addon_id,
+                     data=len(payload).to_bytes(4, sys.byteorder) + payload)
+        self.assertEqual(int.from_bytes(reply[:4], sys.byteorder), len(reply) - 4)
+        self.assertTrue(json.loads(reply[4:])["queued"])
         requests = [
             dict(id=1, method="initialize"), dict(method="notifications/initialized"),
             dict(id=2, method="tools/list"),
@@ -147,7 +167,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["tools"][0]["name"], "propose_download")
         self.assertIn("error", replies[3])
         self.assertCountEqual([p.read_text() for p in (root / "inbox").glob("*.url")],
-                              [self.base + "/" + name for name in ("cli", "browser", "mcp")])
+                              [self.base + "/" + name for name in ("cli", "browser", "firefox", "mcp")])
         self.assertEqual(self.requests, [])
         self.assertFalse((root / "rivulo.db").exists())
 
@@ -177,6 +197,33 @@ class EngineTest(unittest.TestCase):
         output = self.invoke("/slow", "pause")
         self.assertRegex(output, r"(?s)downloading [1-9]\d*/.*paused .*complete ")
         self.verify_file()
+
+    def test_desktop_preferences_upgrade(self):
+        root = self.dest.parent / "old-state"
+        root.mkdir()
+        db = root / "rivulo.db"
+        task = json.dumps(dict(url=self.base + "/fixture", path=str(self.dest), gid="",
+                               state=3, completed=42, total=42, error="", options={"split": "2"}))
+        with sqlite3.connect(db) as conn:
+            conn.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+            conn.execute("INSERT INTO tasks VALUES(7,?)", (task,))
+        conn.close()
+        with QueueClient(root) as client:
+            self.assertEqual(client.until(id=7, status="complete")["completed"], 42)
+
+        prefs = (1, 2, str(root / "下载"), 5, 0, 1)
+        with sqlite3.connect(db) as conn:
+            conn.execute("ALTER TABLE preferences DROP COLUMN extra")
+            conn.execute("ALTER TABLE preferences DROP COLUMN language")
+            conn.execute("INSERT INTO preferences VALUES(?,?,?,?,?,?)", prefs)
+        conn.close()
+        with QueueClient(root) as client:
+            # Desktop preferences must not become a CLI event or change the task.
+            self.assertEqual(client.until()["id"], 7)
+        with sqlite3.connect(db) as conn:
+            self.assertEqual(conn.execute("SELECT * FROM preferences").fetchone(), prefs + (0, "{}"))
+            self.assertEqual(conn.execute("SELECT payload FROM tasks WHERE id=7").fetchone()[0], task)
+        conn.close()
 
     def test_restart_and_history(self):
         state = self.dest.parent / "state"
@@ -214,6 +261,29 @@ class EngineTest(unittest.TestCase):
     def test_missing(self):
         self.assertIn("failed ", self.invoke("/missing", ok=False))
 
+    def test_batch_controls(self):
+        state = self.dest.parent / "state"
+        with QueueClient(state) as client:
+            client.send("add", url=self.base + "/slow", path=str(self.dest))
+            client.until(id=1, status="downloading")
+            client.send("pause_all")
+            client.until(id=1, status="paused")
+            client.send("add", url=self.base + "/slow", path=str(self.dest.with_suffix(".cancelled")))
+            client.until(id=2, status="downloading")
+            client.send("cancel", id=2)
+            client.until(id=2, status="removed")
+            client.send("add", url=self.base + "/retry", path=str(self.dest.with_suffix(".retry")))
+            client.until(id=3, status="failed")
+            self.available.set()
+            client.send("retry_failed")
+            client.until(id=3, status="complete")
+        with QueueClient(state) as client:
+            client.until(id=1, status="paused")
+            client.until(id=2, status="removed")
+            client.send("resume_all")
+            client.until(id=1, status="complete")
+        self.verify_file()
+
     def test_retry_after_error(self):
         with QueueClient(self.dest.parent / "state") as client:
             client.send("add", url=self.base + "/retry", path=str(self.dest))
@@ -232,6 +302,8 @@ class EngineTest(unittest.TestCase):
         with QueueClient(self.dest.parent / "state") as client:
             client.send("add", url=self.base + "/file", path=str(self.dest),
                         options={"mirrors": self.base + "/other", "split": "2",
+                                 "max-tries": "3", "timeout": "45", "retry-wait": "1",
+                                 "min-split-size": "2M", "bt-max-peers": "110",
                                  "checksum": "sha-256=" + hashlib.sha256(DATA).hexdigest()})
             client.until(id=1, status="complete")
             client.send("add", url=self.base + "/file", path=str(self.dest.with_suffix(".bad")),

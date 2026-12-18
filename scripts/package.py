@@ -46,6 +46,7 @@ def stage(folder):
     binary = folder / "Contents/MacOS" if MAC else folder
     docs = folder / "Contents/Resources" if MAC else folder
     copy(exe, binary / PROGRAM)
+    shutil.copytree(ROOT / "extension", docs / "extension")
     copy(ROOT / "engines" / ENGINE, binary / "engines" / ENGINE)
     if MAC:
         shutil.copytree(output / "rivulo.app/Contents/Resources/HuxerUI", docs / "HuxerUI")
@@ -64,6 +65,10 @@ def stage(folder):
 def verify(binary, gui=False):
     exe = binary / PROGRAM
     print("Checking", exe, flush=True)
+    docs = binary.parent / "Resources" if MAC else binary
+    for source in (ROOT / "extension").rglob("*"):
+        if source.is_file():
+            assert digest(docs / source.relative_to(ROOT)) == digest(source)
     assert digest(binary / "engines" / ENGINE) == digest(ROOT / "engines" / ENGINE)
     with tempfile.TemporaryDirectory() as cwd:
         env = dict(os.environ, RIVULO_STATE_DIR=cwd, RIVULO_UI_SMOKE="1")

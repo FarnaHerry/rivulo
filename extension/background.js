@@ -1,6 +1,6 @@
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
-    id: "send", title: "发送链接到 Rivulo", contexts: ["link"],
+    id: "send", title: chrome.i18n.getMessage("send"), contexts: ["link"],
     targetUrlPatterns: ["http://*/*", "https://*/*"]
   });
 });
@@ -10,6 +10,6 @@ chrome.contextMenus.onClicked.addListener(({menuItemId, linkUrl}) => {
   chrome.runtime.sendNativeMessage("io.github.farnaherry.rivulo", {url: linkUrl}, result => {
     const ok = !chrome.runtime.lastError && result?.queued;
     chrome.action.setBadgeText({text: ok ? "✓" : "!"});
-    chrome.action.setTitle({title: ok ? "请在 Rivulo 中确认下载" : "请检查 Rivulo 本地宿主注册"});
+    chrome.action.setTitle({title: chrome.i18n.getMessage(ok ? "queued" : "error")});
   });
 });

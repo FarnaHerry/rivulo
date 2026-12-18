@@ -11,11 +11,23 @@ using namespace std::chrono_literals;
 
 export enum class Action { pause, resume, cancel, retry, forget };
 
+export bool acceptsBatch(Action action, State state) {
+    switch (action) {
+        case Action::pause: return state == State::queued || state == State::downloading;
+        case Action::resume: return state == State::paused;
+        case Action::retry: return state == State::failed;
+        default: return false;
+    }
+}
+
 export struct Change {
     std::optional<Download> task;
     std::uint64_t forgotten = 0;
     std::string error;
     std::string proposed;
+    std::optional<Preferences> preferences;
+    bool saveFailed = false;
+    bool activate = false;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -30,7 +42,9 @@ export class DownloadService {
     std::mutex mutex_;
     std::condition_variable_any cv_;
     std::deque<std::function<void()>> pending_;
-    bool listen_;
+    const bool listen_;
+    bool inboxFailed_ = false;
+    Preferences prefs_;
     std::optional<inbox::Link> proposal_;
     std::jthread worker_;
 
@@ -49,7 +63,11 @@ export class DownloadService {
     }
 
     DownloadEngine& engine() {
-        if (!engine_) engine_ = std::make_unique<aria2::Aria2Engine>(exe_, root_);
+        if (!engine_) {
+            auto next = std::make_unique<aria2::Aria2Engine>(exe_, root_);
+            if (prefs_.concurrent != 5 || prefs_.bandwidth) next->limits(prefs_.concurrent, prefs_.bandwidth);
+            engine_ = std::move(next);
+        }
         return *engine_;
     }
 
@@ -134,6 +152,15 @@ export class DownloadService {
 
     void run(std::stop_token stop) try {
         store_ = std::make_unique<TaskRepository>(root_);
+        if (listen_) {
+            try {
+                prefs_ = store_->preferences();
+                sink_({.preferences = prefs_});
+            } catch (const std::exception& ex) {
+                sink_({.preferences = Preferences{}});
+                sink_({.error = ex.what()});
+            }
+        }
         tasks_ = store_->load();
         for (auto& [id, row] : tasks_) {
             if (row.status.state == State::paused) dormant_.insert(id);
@@ -144,12 +171,18 @@ export class DownloadService {
             publish(row, false);
         }
         for (;;) {
-            if (listen_ && !proposal_) {
+            if (listen_) {
+                std::error_code ec;
+                auto request = root_ / "activate-window";
+                if (fs::is_directory(fs::symlink_status(request, ec)) && fs::remove(request, ec))
+                    sink_({.activate = true});
+            }
+            if (listen_ && !inboxFailed_ && !proposal_) {
                 try {
                     proposal_ = inbox::next(root_);
                     if (proposal_) sink_({.proposed = proposal_->url});
                 } catch (const std::exception&) {
-                    listen_ = false;
+                    inboxFailed_ = true;
                     sink_({.error = "Unable to read link inbox"});
                 }
             }
@@ -161,7 +194,7 @@ export class DownloadService {
                 std::unique_lock lock(mutex_);
                 auto wake = [&] { return !pending_.empty(); };
                 if (busy) cv_.wait_for(lock, stop, 300ms, wake);
-                else if (listen_ && !proposal_) cv_.wait_for(lock, stop, 1s, wake);
+                else if (listen_) cv_.wait_for(lock, stop, 1s, wake);
                 else cv_.wait(lock, stop, wake);
                 commands.swap(pending_);
             }
@@ -170,7 +203,10 @@ export class DownloadService {
                 catch (const std::exception& ex) { sink_({.error = ex.what()}); }
             }
             refresh();
-            if (stop.stop_requested()) break;
+            if (stop.stop_requested()) {
+                std::lock_guard lock(mutex_);
+                if (pending_.empty()) break;
+            }
         }
         for (const auto& [id, row] : tasks_) if (row.active()) store_->save(row);
         engine_.reset();
@@ -184,18 +220,43 @@ public:
         : exe_(std::move(exe)), root_(std::move(root)), sink_(std::move(sink)),
           listen_(listen), worker_([this](std::stop_token stop) { run(stop); }) {}
 
+    void savePreferences(Preferences prefs) {
+        post([this, prefs = std::move(prefs)] {
+            bool changed = prefs.concurrent != prefs_.concurrent || prefs.bandwidth != prefs_.bandwidth;
+            try {
+                if (changed && engine_) engine_->limits(prefs.concurrent, prefs.bandwidth);
+                store_->savePreferences(prefs);
+                prefs_ = prefs;
+            } catch (const std::exception& ex) {
+                if (changed && engine_) {
+                    try { engine_->limits(prefs_.concurrent, prefs_.bandwidth); }
+                    catch (const std::exception& failure) { sink_({.error = failure.what()}); }
+                }
+                sink_({.preferences = prefs_});
+                sink_({.error = ex.what(), .saveFailed = true});
+            }
+        });
+    }
+
     void dismiss(std::string url) {
         post([this, url = std::move(url)] { acknowledge(url); });
     }
 
     void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}) {
-        post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed] {
+        post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed]() mutable {
             auto retry = std::exchange(proposal_, std::nullopt);
             if (reviewed.empty()) proposal_ = std::move(retry);
             auto dest = fs::absolute(path).lexically_normal();
             for (const auto& [id, row] : tasks_)
                 if (row.active() && row.path == dest)
                     throw std::runtime_error("Destination is already in use");
+            if (listen_) {
+                options.try_emplace("max-tries", std::to_string(prefs_.tries));
+                options.try_emplace("retry-wait", std::to_string(prefs_.retryWait));
+                options.try_emplace("timeout", std::to_string(prefs_.timeout));
+                options.try_emplace("min-split-size", std::to_string(prefs_.splitMiB) + "M");
+                options.try_emplace("bt-max-peers", std::to_string(prefs_.peers));
+            }
             Download row{0, url, dest};
             row.options = options;
             row.id = store_->insert(row);
@@ -205,6 +266,18 @@ public:
                 if (ec) sink_({.error = "Could not dismiss inbox entry"});
             }
             launch(tasks_.emplace(row.id, std::move(row)).first->second);
+        });
+    }
+
+    // Match on the worker, even when the tray was opened before a state change.
+    void batch(Action action) {
+        post([this, action] {
+            for (auto& [id, task] : tasks_) {
+                if (acceptsBatch(action, task.status.state)) {
+                    try { control(task, action); }
+                    catch (const std::exception& ex) { sink_({.error = ex.what()}); }
+                }
+            }
         });
     }
 

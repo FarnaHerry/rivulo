@@ -11,8 +11,19 @@ description: 接入 HuxerUI 或修改 Rivulo 窗口、页面、交互和界面�
 2. 确认实际使用的 HuxerUI 版本，按该版本的 `buildtools/mcpp/README.md` 配置构建，阅读其 `skills/huxerui-app-development/SKILL.md`。生成代码由框架维护。
 3. 在 `src/ui/` 编写新的 HUI 界面，保留 `src/main.cpp` 作为组装入口。TinyNext 的旧界面和布局不随下载引擎迁移。
 
+## 资源
+
+- `assets/rivulo.png` 是透明主图标。更换时运行 `npm install --prefix target/brand sharp@0.34.5` 和 `node scripts/render_brand.cjs`，同步 ICO、HUI 和浏览器图标。普通构建直接使用仓库中的产物。
+- 中英文资源位于 `resources/strings/`。检查窗口、弹窗、托盘和通知的语言一致性，以及设置重启恢复。浏览器扩展文案由 `extension/_locales/` 管理。
+
 ## 任务交互
 
+- 桌面窗口用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。仅设置页通过 `UseThemeAction` 切换主题，从当前交互位置启动圆形过渡，遵守减少动态效果偏好。
+- 任务列表、设置和弹窗共用 `UseScrollRail()`，留白放在滚动内容内，防止滑块遮挡控件。取消、Esc 和点击遮罩都要验证。动作按钮使用 OnClick，切换控件才使用 OnChanged。
+- 轻量模式关闭原生窗口，用应用级句柄和任务保留托盘、队列、通知及草稿。验证从托盘和二次启动恢复，确保普通关闭仍能退出。
+- Firefox 用 `manifest.firefox.json` 及 `allowed_extensions`，Chromium 用 `manifest.json` 及 `allowed_origins`。安装仅由用户点击触发。
+- 任务草稿与默认设置分开。偏好通过 `DownloadService` 在后台读写，新建下载使用 `Dialog`，托盘新建不会覆盖已有草稿。检查跟随系统、重启恢复和最小窗口下的滚动。
+- 排序使用任务摘要，添加时间以 SQLite 自增 ID 为序。按大小排序将未知大小放在最后，大小更新时重新排序。批量操作与托盘共用队列状态判断。检查最小窗口的图标栏和展开时的菜单锚点。
 - 页面通过核心接口发出操作，按任务 ID 展示核心返回的状态。点击暂停后，等待引擎确认再显示已暂停。
 - 界面刷新时读取已有状态，不在绘制或组合期间发 RPC、扫描文件或启动下载进程。
 - 用应用级 TaskScope 将队列变化投递回 UI 线程。单行进度由任务 ID 对应的 State 接收，筛选和排序只观察列表摘要。

@@ -1,0 +1,6 @@
+{
+  "description": { "message": "将链接发送到 Rivulo，确认后再下载。" },
+  "send": { "message": "发送链接到 Rivulo" },
+  "queued": { "message": "请在 Rivulo 中确认下载" },
+  "error": { "message": "请检查 Rivulo 本地宿主注册" }
+}

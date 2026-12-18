@@ -54,6 +54,12 @@ public:
     }
 
     std::string version() { return rpc_.call("getVersion").at("version").get<std::string>(); }
+    void limits(int concurrent, int bandwidth) {
+        auto values = Json::object();
+        values["max-concurrent-downloads"] = std::to_string(concurrent);
+        values["max-overall-download-limit"] = std::to_string(std::uint64_t(bandwidth) * 1024 * 1024);
+        rpc_.call("changeGlobalOption", Json::array({values}));
+    }
     bool alive() { return !process_.exited(); }
 
     std::string start(std::string url, const fs::path& output,
@@ -93,7 +99,8 @@ public:
         static const std::set<std::string> allowed{
             "max-download-limit", "all-proxy", "referer", "user-agent", "checksum",
             "select-file", "media", "media-format", "media-video", "media-audio",
-            "media-subtitles", "media-record-time", "max-tries", "seed-time", "bt-max-peers"};
+            "media-subtitles", "media-record-time", "max-tries", "timeout", "retry-wait", "min-split-size",
+            "seed-time", "bt-max-peers"};
         for (const auto& [key, value] : settings) {
             if (value.empty()) continue;
             if (key == "mirrors") {

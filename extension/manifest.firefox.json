@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Rivulo",
+  "version": "0.1.1",
+  "default_locale": "en",
+  "description": "__MSG_description__",
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "Rivulo"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rivulo@farnaherry.github.io",
+      "strict_min_version": "121.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  }
+}

@@ -22,6 +22,18 @@ jobs:
       XLINGS_NON_INTERACTIVE: "1"
     steps:
       - uses: actions/checkout@v5
+      - name: About Rivulo
+        if: runner.os == 'Linux'
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'ABOUT'
+          ## Rivulo · 跨平台桌面下载器
+
+          Rivulo 使用 C++23、HuxerUI 和 aria2-next，支持多源下载、断点续传、BT 与本地任务历史。
+          可以在浏览器中发送链接，在桌面端确认下载，再通过托盘管理队列。
+
+          下方 Artifacts 是本次提交的测试构建。正式版、安装说明与校验值见
+          [发行页](https://github.com/FarnaHerry/rivulo/releases/latest) · [项目介绍](https://farnaherry.github.io/rivulo/) · [使用指南](https://github.com/FarnaHerry/rivulo#readme)。
+          ABOUT
       - uses: actions/cache@v5
         with:
           path: |

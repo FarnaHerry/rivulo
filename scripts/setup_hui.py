@@ -25,6 +25,16 @@ def main():
     if subprocess.run(["git", "-C", DEST, "cat-file", "-e", REV], stderr=subprocess.DEVNULL).returncode:
         git("fetch", "--depth=1", REMOTE, REV)
     git("checkout", "-q", "--detach", REV)
+    # mcpp embeds [resources].icon as RT_GROUP_ICON 1. HUI uses this ID for
+    # both the taskbar window and the UI window, at the system's icon sizes.
+    framework = DEST / "mcpp.toml"
+    config = framework.read_text("utf8")
+    icon = '"HUXERUI_WINDOWS_APPLICATION_ICON_RESOURCE_ID=1"'
+    if icon not in config:
+        anchor = 'defines  = ["UNICODE",'
+        if anchor not in config:
+            raise RuntimeError("HuxerUI Windows build configuration changed")
+        framework.write_text(config.replace(anchor, anchor + " " + icon + ","), encoding="utf8", newline="\n")
     # Rivulo uses NSIS. Omit the unrelated WiX packer, which otherwise
     # provisions an unavailable curl-for-win archive even on a regular build.
     rules = DEST / "buildtools/mcpp/huxerui-build-rules"

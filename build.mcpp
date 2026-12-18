@@ -3,5 +3,13 @@ import huxerui.rules;
 
 int main() {
     mcpp::rerun_if_changed("src/ui/app.cppm");
+    mcpp::rerun_if_changed("src/ui/art.cppm");
+    mcpp::rerun_if_changed("resources/images/rivulo.png");
+    mcpp::rerun_if_changed("resources/images/chrome.png");
+    mcpp::rerun_if_changed("resources/images/edge.png");
+    mcpp::rerun_if_changed("resources/images/chromium.png");
+    mcpp::rerun_if_changed("resources/images/firefox.png");
+    mcpp::rerun_if_changed("resources/strings/default.properties");
+    mcpp::rerun_if_changed("resources/strings/zh.properties");
     return huxerui::rules::configure({.resources = "resources"}) ? 0 : 1;
 }

@@ -14,6 +14,7 @@ import std;
 import rivulo.download_service;
 import nlohmann.json;
 import rivulo.ui;
+import rivulo.instance;
 import rivulo.inbox;
 
 namespace fs = std::filesystem;
@@ -21,18 +22,6 @@ using namespace std::chrono_literals;
 using rivulo::State;
 
 namespace {
-bool openReleases() {
-#ifdef _WIN32
-    auto result = ShellExecuteW(nullptr, L"open", L"https://github.com/FarnaHerry/rivulo/releases/latest",
-                                nullptr, nullptr, SW_SHOWNORMAL);
-    return reinterpret_cast<std::intptr_t>(result) > 32;
-#elif defined(__APPLE__)
-    return std::system("/usr/bin/open https://github.com/FarnaHerry/rivulo/releases/latest") == 0;
-#else
-    return std::system("/usr/bin/xdg-open https://github.com/FarnaHerry/rivulo/releases/latest") == 0;
-#endif
-}
-
 const char* label(State state) {
     switch (state) {
         case State::queued: return "queued";
@@ -85,7 +74,10 @@ int queue(const fs::path& exe, const fs::path& root) {
                 }
                 service.add(request.at("url").get<std::string>(), std::u8string(file.begin(), file.end()),
                             std::move(options));
-            } else service.command(request.at("id").get<std::uint64_t>(), actions.at(op));
+            } else if (op == "pause_all") service.batch(rivulo::Action::pause);
+            else if (op == "resume_all") service.batch(rivulo::Action::resume);
+            else if (op == "retry_failed") service.batch(rivulo::Action::retry);
+            else service.command(request.at("id").get<std::uint64_t>(), actions.at(op));
         } catch (const std::exception&) {
             Json error = Json::object();
             error["error"] = "Invalid command";
@@ -134,24 +126,30 @@ int download(rivulo::DownloadEngine& engine, std::string url, const fs::path& ou
     }
 }
 
-fs::path enginePath() {
+fs::path programPath() {
 #ifdef _WIN32
     std::wstring buffer(32768, L'\0');
     DWORD count = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
     if (!count || count >= buffer.size()) throw std::runtime_error("Unknown executable path");
     buffer.resize(count);
-    auto bin = fs::path(buffer).parent_path();
-    const auto name = "aria2-next.exe";
+    return fs::path(buffer);
 #else
 #ifdef __APPLE__
     std::uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     std::vector<char> buffer(size);
     if (_NSGetExecutablePath(buffer.data(), &size)) throw std::runtime_error("Unknown executable path");
-    auto bin = fs::canonical(buffer.data()).parent_path();
+    return fs::canonical(buffer.data());
 #else
-    auto bin = fs::canonical("/proc/self/exe").parent_path();
+    return fs::canonical("/proc/self/exe");
 #endif
+#endif
+}
+
+fs::path enginePath(fs::path bin) {
+#ifdef _WIN32
+    const auto name = "aria2-next.exe";
+#else
     const auto name = "aria2-next";
 #endif
     auto bundled = bin / "engines" / name;
@@ -203,15 +201,19 @@ int wmain(int argc, wchar_t** argv) try {
 #else
 int main(int argc, char** argv) try {
 #endif
-    const auto exe = enginePath();
+    const auto program = programPath();
+    const auto exe = enginePath(program.parent_path());
     if (argc == 1) {
-        return rivulo::ui::run(exe, stateDirectory(), downloads(), openReleases);
+        rivulo::DesktopInstance instance(stateDirectory());
+        if (instance.root.empty()) return 0;
+        return rivulo::ui::run(exe, instance.root, downloads(), program);
     }
     auto arg = [&](int index) {
         auto text = fs::path(argv[index]).u8string();
         return std::string(text.begin(), text.end());
     };
     if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
+    if (argc >= 3 && arg(2) == "rivulo@farnaherry.github.io") return rivulo::inbox::nativeHost(stateDirectory());
     if (arg(1).starts_with("chrome-extension://")) return rivulo::inbox::nativeHost(stateDirectory());
     if (argc == 3 && arg(1) == "add") {
         rivulo::inbox::submit(stateDirectory(), arg(2));

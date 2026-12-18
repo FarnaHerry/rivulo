@@ -1,0 +1,6 @@
+{
+  "description": { "message": "Send a link to Rivulo for review before downloading." },
+  "send": { "message": "Send link to Rivulo" },
+  "queued": { "message": "Review the download in Rivulo" },
+  "error": { "message": "Check Rivulo's native host registration" }
+}
