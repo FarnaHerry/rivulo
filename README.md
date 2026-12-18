@@ -6,6 +6,14 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 
 队列的 `add` 命令支持可选的 `options` 对象，例如 `{"split":"4","max-download-limit":"2M","media":"auto"}`。选项会保存到本地数据库，请避免填入长期凭据。
 
+## 桌面与外部入口
+
+支持托盘的平台在最小化时隐藏窗口，点击托盘图标恢复。关闭窗口退出程序。任务完成或失败时显示应用内提示，系统支持且许可时另发本地通知。
+
+- `rivulo add URL` 将单条 HTTP(S) 链接存入收件箱。下次启动或切回 Rivulo，点击「确认外部链接」，检查地址与保存位置后开始下载，或忽略该链接。待确认链接保存在本机状态目录中。
+- MCP 客户端配置可执行文件的绝对路径，参数为 `["mcp"]`。通过 stdio 暴露 `propose_download`，参数为 `{"url":"https://example.org/file"}`。成功代表等待确认。
+- 在 Chrome、Edge 或 Chromium 的扩展管理页加载解压的 `extension/` 文件夹，复制扩展 ID。运行 `python scripts/register_host.py <Rivulo可执行文件路径> <扩展ID> --browser chrome` 注册当前用户的本地宿主，另支持 `edge` 和 `chromium`。右键链接选择「发送链接到 Rivulo」。未授权其他扩展访问，安装应用不会自动注册。
+
 ## 构建与运行
 
 安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git、Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，从仓库根目录构建。无参数启动 HuxerUI 窗口。
@@ -36,7 +44,7 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 
 ## 验证与更新
 
-运行 `python tests/engine_smoke.py` 启动本地 HTTP 服务和真实引擎，检查下载、暂停恢复、取消、移除记录、404 和防覆盖。存在多个构建时，在命令末尾指定可执行文件路径。测试使用临时目录，当前已在 Windows x86_64 上验证。
+运行 `python tests/engine_smoke.py` 启动本地 HTTP 服务和真实引擎，检查下载、暂停恢复、取消、移除记录、404 和防覆盖。存在多个构建时，在命令末尾指定可执行文件路径。测试使用临时目录，持续集成覆盖 Windows x86_64、Linux x86_64 和 macOS arm64。
 
 维护者可用 `python scripts/fetch_engine.py --update` 获取最新正式版并更新校验清单。更新后检查清单差异、运行引擎版本命令和集成测试。普通构建不会自动升级引擎。
 

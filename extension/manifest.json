@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Rivulo",
+  "version": "0.1.0",
+  "permissions": ["contextMenus", "nativeMessaging"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Rivulo" }
+}

@@ -12,6 +12,7 @@ import std;
 import rivulo.download_service;
 import nlohmann.json;
 import rivulo.ui;
+import rivulo.inbox;
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -196,13 +197,19 @@ int main(int argc, char** argv) try {
         auto text = fs::path(argv[index]).u8string();
         return std::string(text.begin(), text.end());
     };
+    if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
+    if (arg(1).starts_with("chrome-extension://")) return rivulo::inbox::nativeHost(stateDirectory());
+    if (argc == 3 && arg(1) == "add") {
+        rivulo::inbox::submit(stateDirectory(), arg(2));
+        return 0;
+    }
     const auto probe = argc == 5 ? arg(4) : "";
     if (argc == 2 && arg(1) == "queue") return queue(exe, stateDirectory());
     if (!(argc == 2 && arg(1) == "engine") &&
         !(argc == 4 && arg(1) == "download") &&
         !(argc == 5 && arg(1) == "probe" &&
           (probe == "pause" || probe == "cancel" || probe == "remove"))) {
-        std::println(stderr, "Usage: rivulo engine | queue | download URL FILE | probe URL FILE pause|cancel|remove");
+        std::println(stderr, "Usage: rivulo add URL | mcp | engine | queue | download URL FILE | probe URL FILE pause|cancel|remove");
         return 2;
     }
     rivulo::aria2::Aria2Engine engine(exe, stateDirectory());

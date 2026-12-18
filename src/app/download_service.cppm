@@ -1,6 +1,7 @@
 export module rivulo.download_service;
 
 import std;
+import rivulo.inbox;
 export import rivulo.aria2.engine;
 export import rivulo.task_repository;
 
@@ -14,6 +15,7 @@ export struct Change {
     std::optional<Download> task;
     std::uint64_t forgotten = 0;
     std::string error;
+    std::string proposed;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -28,7 +30,15 @@ export class DownloadService {
     std::mutex mutex_;
     std::condition_variable_any cv_;
     std::deque<std::function<void()>> pending_;
+    bool listen_;
+    std::optional<inbox::Link> proposal_;
     std::jthread worker_;
+
+    void acknowledge(const std::string& url) {
+        if (!proposal_ || proposal_->url != url) return;
+        fs::remove(proposal_->file);
+        proposal_.reset();
+    }
 
     void post(std::function<void()> command) {
         {
@@ -134,6 +144,15 @@ export class DownloadService {
             publish(row, false);
         }
         for (;;) {
+            if (listen_ && !proposal_) {
+                try {
+                    proposal_ = inbox::next(root_);
+                    if (proposal_) sink_({.proposed = proposal_->url});
+                } catch (const std::exception&) {
+                    listen_ = false;
+                    sink_({.error = "Unable to read link inbox"});
+                }
+            }
             bool busy = std::ranges::any_of(tasks_, [&](const auto& p) {
                 return p.second.active() && !dormant_.contains(p.first);
             });
@@ -142,6 +161,7 @@ export class DownloadService {
                 std::unique_lock lock(mutex_);
                 auto wake = [&] { return !pending_.empty(); };
                 if (busy) cv_.wait_for(lock, stop, 300ms, wake);
+                else if (listen_ && !proposal_) cv_.wait_for(lock, stop, 1s, wake);
                 else cv_.wait(lock, stop, wake);
                 commands.swap(pending_);
             }
@@ -160,12 +180,18 @@ export class DownloadService {
     }
 
 public:
-    DownloadService(fs::path exe, fs::path root, std::function<void(Change)> sink)
+    DownloadService(fs::path exe, fs::path root, std::function<void(Change)> sink, bool listen = false)
         : exe_(std::move(exe)), root_(std::move(root)), sink_(std::move(sink)),
-          worker_([this](std::stop_token stop) { run(stop); }) {}
+          listen_(listen), worker_([this](std::stop_token stop) { run(stop); }) {}
 
-    void add(std::string url, fs::path path, Options options = {}) {
-        post([this, url = std::move(url), path = std::move(path), options = std::move(options)] {
+    void dismiss(std::string url) {
+        post([this, url = std::move(url)] { acknowledge(url); });
+    }
+
+    void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}) {
+        post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed] {
+            auto retry = std::exchange(proposal_, std::nullopt);
+            if (reviewed.empty()) proposal_ = std::move(retry);
             auto dest = fs::absolute(path).lexically_normal();
             for (const auto& [id, row] : tasks_)
                 if (row.active() && row.path == dest)
@@ -173,6 +199,11 @@ public:
             Download row{0, url, dest};
             row.options = options;
             row.id = store_->insert(row);
+            if (!reviewed.empty() && retry && retry->url == reviewed) {
+                std::error_code ec;
+                fs::remove(retry->file, ec);
+                if (ec) sink_({.error = "Could not dismiss inbox entry"});
+            }
             launch(tasks_.emplace(row.id, std::move(row)).first->second);
         });
     }

@@ -10,7 +10,7 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 ## 判断结果
 
 1. 首次构建前执行 `python scripts/setup_hui.py`，`mcpp build` 构建 `rivulo` 和 HUI 资源。首次构建可能需要获取工具链。
-2. `mcpp run` 应打开 Rivulo 窗口，检查首帧并关闭窗口，退出码应为 0。
+2. `mcpp run` 应打开 Rivulo 窗口，检查首帧并关闭窗口，退出码应为 0。自动化验证时同时设置临时的 `RIVULO_STATE_DIR` 和 `RIVULO_UI_SMOKE=1`，窗口挂载约 1.8 秒后自行退出。
 3. 涉及测试时执行 `mcpp test`。出现 `no tests found in tests/` 表示没有发现用例，即使退出码为 0 也不能报告测试通过。
 4. 用 `git status --short` 核对新增文件。`git diff --check` 不覆盖未跟踪文件，暂存后再检查索引。
 

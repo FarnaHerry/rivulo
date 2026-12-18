@@ -32,3 +32,6 @@ main = "src/main.cpp"
 
 [build]
 sources = []
+
+[resources]
+icon = "assets/rivulo.ico"

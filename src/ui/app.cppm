@@ -52,7 +52,13 @@ struct Startup {
 Startup startup;
 std::unique_ptr<DownloadService> service;
 
+const ImageResource icon{"app", "images/rivulo"};
+
 struct Model {
+  std::optional<WindowHandle> window;
+  huxerui::State<std::string> proposed{std::string{}};
+  std::string reviewing;
+  std::function<void(Id, std::string)> notify;
   struct Summary { int group; std::string name; };
   std::map<Id, Summary, std::greater<>> summaries;
   huxerui::State<bool> adding{false};
@@ -76,7 +82,11 @@ struct Model {
       rate += row.status.speed;
     } else {
       auto old = it->second->status;
-      if (old.state != row.status.state) ++revision;
+      if (old.state != row.status.state) {
+        ++revision;
+        if (notify && (row.status.state == Status::complete || row.status.state == Status::failed))
+          notify(row.id, (row.status.state == Status::complete ? "下载完成 · " : "下载失败 · ") + filename(row));
+      }
       rate = rate.Get() - old.speed + row.status.speed;
       it->second = std::move(row);
     }
@@ -107,7 +117,7 @@ View OptionField(huxerui::State<Fields> fields, std::string key, std::string lab
 
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
-  auto url = UseState(TextEditingValue{});
+  auto url = UseState(TextEditingValue::FromText(model->reviewing));
   auto name = UseState(TextEditingValue{});
   auto advanced = UseState(false);
   auto fields = UseState(Fields{});
@@ -120,7 +130,7 @@ View NewTask(ModelPtr model) {
   auto scope = UseTaskScope();
   const auto& c = UseTheme().colors;
   return Column {
-    Head("新建下载", 21, c.on_surface),
+    Head(model->reviewing.empty() ? "新建下载" : "确认外部链接", 21, c.on_surface),
     Row {
       TextField(url).Label("下载地址").Placeholder("HTTP(S)、SFTP、Magnet 或 ED2K")
           .OnChanged([url](const TextEditingValue& text) { url = text; }).With(Grow()),
@@ -177,7 +187,11 @@ View NewTask(ModelPtr model) {
     }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch))),
     Row {
       Spacer(),
-      Chip("取消").OnChanged([model](bool) { model->adding = false; model->error = std::string{}; }),
+      Chip(model->reviewing.empty() ? "取消" : "忽略链接").OnChanged([model](bool) {
+        if (!model->reviewing.empty()) service->dismiss(std::exchange(model->reviewing, {}));
+        model->adding = false;
+        model->error = std::string{};
+      }),
       Button("开始下载").OnClick([=] {
         auto link = url->text;
         const bool magnet = link.starts_with("magnet:?");
@@ -211,7 +225,7 @@ View NewTask(ModelPtr model) {
           model->error = std::string("请使用绝对目录和有效的文件名");
           return;
         }
-        service->add(link, folder / asPath(file), std::move(options));
+        service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}));
         model->error = std::string{};
         model->filter = 0;
         model->query = TextEditingValue{};
@@ -286,6 +300,36 @@ View StatusBar(ModelPtr model) {
 [[huxerui::composable]]
 View Desktop(ModelPtr model, huxerui::State<bool> dark) {
   const auto& c = UseTheme().colors;
+  auto window = UseWindow();
+  auto app = UseApplication();
+  auto toast = UseToast();
+  auto scope = UseTaskScope();
+  auto notifications = app.LocalNotifications();
+  Lifecycle([=] {
+    model->window = window;
+    model->notify = [toast, scope, notifications](Id id, std::string message) {
+      toast.Show(message);
+      if (notifications.Capabilities().can_show) {
+        scope.Launch([notifications, id, message]() -> Task<void> {
+          co_await notifications.ShowAsync({
+              .identifier = "rivulo." + std::to_string(id), .title = "Rivulo", .body = message});
+        });
+      }
+    };
+    if (std::getenv("RIVULO_UI_SMOKE")) {
+      scope.Launch([app]() -> Task<void> {
+        co_await Delay(std::chrono::milliseconds(1800));
+        app.Quit();
+      });
+    }
+    return [model] { model->window.reset(); model->notify = {}; };
+  });
+  bool tray = app.SystemTray().IsAvailable();
+  Lifecycle([window, tray] { if (!tray) window.Show(); }, tray);
+  window.OnMinimizeRequest([window, tray] {
+    if (tray) window.Hide();
+    return tray;
+  }, tray);
   const int filter = model->filter;
   const bool wide = UseViewportClass() == ViewportClass::Expanded;
   (void)model->revision.Get();
@@ -301,12 +345,17 @@ View Desktop(ModelPtr model, huxerui::State<bool> dark) {
   return Row {
     Column {
       Row {
-        Text("↓").Align(TextAlign::Center).VerticalAlign(TextVerticalAlign::Center)
-            .With(Frame{36, 36}, Background(c.primary), Foreground(c.on_primary), FontSize(25), CornerRadius(11)),
+        Image(icon).With(Frame{36, 36}),
         Head("Rivulo", 22, c.on_surface),
       }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
       Spacer().With(Grow(0), Frame{.height = 14}),
       Button("＋  新建下载").OnClick([model] { model->adding = true; }),
+      model->proposed->empty() || model->adding.Get() ? View{} :
+          View(Button("确认外部链接").OnClick([model] {
+            model->reviewing = model->proposed.Get();
+            model->proposed = std::string{};
+            model->adding = true;
+          })),
       Text("下载管理").With(FontSize(12), Foreground(c.on_surface_variant)),
       ForEach(std::array{0,1,2,3,4,5}, [=](int i) {
         auto fg = i == filter ? c.on_primary_container : c.on_surface;
@@ -368,6 +417,14 @@ const Application application{
         .application_hooks = {[](ApplicationContext& context) {
           auto model = std::make_shared<Model>();
           context.Provide(model);
+          auto app = UseApplication();
+          auto tray = app.SystemTray();
+          auto show = [model] { if (model->window) model->window->Activate(); };
+          tray.OnActivate(show);
+          tray.Show(icon, {
+              .tooltip = "Rivulo",
+              .menu = {MenuItem("显示窗口", show), MenuItem("退出", [app] { app.Quit(); })},
+          });
           auto scope = UseApplicationTaskScope();
           service = std::make_unique<DownloadService>(startup.exe, startup.root,
               [scope, weak = std::weak_ptr<Model>(model)](Change change) {
@@ -379,9 +436,10 @@ const Application application{
                     target->rows.erase(change.forgotten);
                     target->summaries.erase(change.forgotten);
                     ++target->revision;
-                  } else target->error = change.error;
+                  } else if (!change.proposed.empty()) target->proposed = change.proposed;
+                  else target->error = change.error;
                 });
-              });
+              }, true);
         }},
     },
 };

@@ -118,6 +118,38 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.dest.read_bytes()).digest(),
                          hashlib.sha256(DATA).digest())
 
+    def test_inbox(self):
+        root = self.dest.parent / "state"
+        env = dict(os.environ, RIVULO_STATE_DIR=str(root))
+
+        def send(*args, data=b""):
+            return subprocess.run([EXE, *args], input=data, env=env, timeout=10,
+                                  stdout=subprocess.PIPE, check=True).stdout
+
+        send("add", self.base + "/cli")
+        data = json.dumps({"url": self.base + "/browser"}).encode()
+        result = send("chrome-extension://" + "a" * 32 + "/",
+                      data=len(data).to_bytes(4, sys.byteorder) + data)
+        self.assertEqual(int.from_bytes(result[:4], sys.byteorder), len(result) - 4)
+        self.assertTrue(json.loads(result[4:])["queued"])
+        requests = [
+            dict(id=1, method="initialize"), dict(method="notifications/initialized"),
+            dict(id=2, method="tools/list"),
+            *[dict(id=i, method="tools/call", params=dict(name="propose_download",
+                                                         arguments=dict(url=url)))
+              for i, url in [(3, self.base + "/mcp"), (4, "file:///local")]]
+        ]
+        result = send("mcp", data="".join(json.dumps(dict(jsonrpc="2.0", **r)) + "\n"
+                                          for r in requests).encode())
+        replies = list(map(json.loads, result.splitlines()))
+        self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4])
+        self.assertEqual(replies[1]["result"]["tools"][0]["name"], "propose_download")
+        self.assertIn("error", replies[3])
+        self.assertCountEqual([p.read_text() for p in (root / "inbox").glob("*.url")],
+                              [self.base + "/" + name for name in ("cli", "browser", "mcp")])
+        self.assertEqual(self.requests, [])
+        self.assertFalse((root / "rivulo.db").exists())
+
     def test_download(self):
         output = self.invoke("/file")
         self.assertIn(f"complete {len(DATA)}/{len(DATA)}", output)
