@@ -4,12 +4,15 @@ Rivulo 是使用 C++23 和 mcpp 构建的开源桌面下载器。控制台支持
 
 ## 构建与运行
 
-安装 [mcpp](https://github.com/mcpp-community/mcpp) 后，从仓库根目录构建。无参数运行只打印 `Rivulo`，无需下载引擎。
+安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git 和 Python 3.10+ 后，从仓库根目录构建。无参数启动 HuxerUI 窗口，当前里程碑仅用示例任务预览列表、筛选、搜索和明暗主题。
 
 ```sh
+python scripts/setup_hui.py
 mcpp build
 mcpp run
 ```
+
+准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 WiX 打包插件，避开上游失效的 curl 下载地址。Windows 安装程序计划使用 NSIS。
 
 下载功能需要 Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 安装引擎。脚本按 [校验清单](engines/checksums.sha256) 获取本机版本并校验 SHA-256。初次安装后可离线启动引擎。
 
@@ -40,7 +43,7 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 | `src/main.cpp` | 控制台入口与单任务验证流程 |
 | `src/app/` | 后台任务管理和变化通知 |
 | `src/storage/` | SQLite 任务记录与稳定 ID |
-| `src/ui/` | 预留给全新 HuxerUI（HUI）界面 |
+| `src/ui/` | HuxerUI（HUI）桌面界面 |
 | `src/core/` | 下载接口、aria2-next 子进程与 WebSocket JSON-RPC |
 | `engines/` | 上游校验清单，二进制文件仅保存在本地 |
 | `assets/` | 图标等静态资源 |

@@ -5,7 +5,7 @@
 只加载当前任务需要的 SKILL.md 和相关引用。
 
 Rivulo 是用 C++23 和 mcpp 构建的 MIT 开源桌面下载器。先看 [README.md](README.md) 确认已实现范围。
-界面计划用 HuxerUI 全新编写，下载核心计划沿用 TinyNext 的引擎接口和 aria2-next 实现。
+界面使用 HuxerUI，下载核心沿用 TinyNext 的接口设计并通过 WebSocket 控制 aria2-next。
 
 ## 按任务必读
 
@@ -20,7 +20,7 @@ Rivulo 是用 C++23 和 mcpp 构建的 MIT 开源桌面下载器。先看 [READM
 ## 全局底线
 
 - 修改前检查 `git status`，保留已有改动。未经用户明确授权，不提交、推送、打标签或发布。
-- 以 `mcpp.toml` 和实际源码为准。保留控制台入口的可构建性，首次接入窗口时再启用 HuxerUI 依赖。
+- 以 `mcpp.toml` 和实际源码为准。保留控制台命令，首次构建前运行 `python scripts/setup_hui.py`。
 - `src/core/` 独立于 HUI，`src/ui/` 通过下载接口访问任务。网络、磁盘和进程等待放在界面线程之外。
 - 移除任务与删除本地文件分开处理。失败、重试或退出时保留用户文件和可恢复的下载进度。
 - 公开仓库不提交凭据、真实下载地址中的令牌、个人会话或本地构建产物。引入第三方代码时保留许可和版权声明。

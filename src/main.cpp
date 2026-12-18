@@ -6,6 +6,7 @@
 import std;
 import rivulo.download_service;
 import nlohmann.json;
+import rivulo.ui;
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -128,6 +129,8 @@ fs::path stateDirectory() {
 }
 
 #ifdef _WIN32
+#pragma comment(linker, "/subsystem:windows")
+#pragma comment(linker, "/entry:wmainCRTStartup")
 int wmain(int argc, wchar_t** argv) try {
     const auto exe = fs::path("engines/aria2-next.exe");
 #else
@@ -135,8 +138,7 @@ int main(int argc, char** argv) try {
     const auto exe = fs::path("engines/aria2-next");
 #endif
     if (argc == 1) {
-        std::println("Rivulo");
-        return 0;
+        return rivulo::ui::run();
     }
     auto arg = [&](int index) {
         auto text = fs::path(argv[index]).u8string();

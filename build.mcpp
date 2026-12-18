@@ -1,0 +1,7 @@
+import mcpp;
+import huxerui.rules;
+
+int main() {
+    mcpp::rerun_if_changed("src/ui/app.cppm");
+    return huxerui::rules::configure({}) ? 0 : 1;
+}

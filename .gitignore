@@ -6,3 +6,5 @@ compile_commands.json
 /engines/aria2-next
 /engines/aria2-next.exe
 /engines/*.part
+/.deps/
+/.huxerui/

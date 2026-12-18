@@ -5,9 +5,9 @@ description: 接入 HuxerUI 或修改 Rivulo 窗口、页面、交互和界面�
 
 # HUI 界面
 
-## 首次接入
+## 框架准备
 
-1. 查看 [mcpp.toml](../../mcpp.toml) 中预留的 `huxerui` 依赖。默认开发路径是 `../HuxerUI`，仅在实现首个窗口时启用。
+1. 运行 `python scripts/setup_hui.py` 准备 [mcpp.toml](../../mcpp.toml) 指向的 `.deps/HuxerUI`。该脚本固定提交，移除构建规则中的 WiX 分发插件。不要修改相邻仓库。
 2. 确认实际使用的 HuxerUI 版本，按该版本的 `buildtools/mcpp/README.md` 配置构建，阅读其 `skills/huxerui-app-development/SKILL.md`。生成代码由框架维护。
 3. 在 `src/ui/` 编写新的 HUI 界面，保留 `src/main.cpp` 作为组装入口。TinyNext 的旧界面和布局不随下载引擎迁移。
 

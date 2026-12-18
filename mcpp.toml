@@ -19,6 +19,16 @@ sqlite3 = "3.45.3"
 [dependencies.nlohmann]
 json = "3.12.0"
 
-# Enable when the first HUI window is added.
-# [dependencies]
-# huxerui = { path = "../HuxerUI" }
+[package.metadata.huxerui]
+name = "Rivulo"
+id = "io.github.farnaherry.rivulo"
+
+[dependencies]
+huxerui = { path = ".deps/HuxerUI" }
+
+[targets.rivulo]
+kind = "bin"
+main = "src/main.cpp"
+
+[build]
+sources = []
