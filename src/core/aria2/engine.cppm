@@ -57,9 +57,16 @@ public:
     bool alive() { return !process_.exited(); }
 
     std::string start(std::string url, const fs::path& output,
-                      std::string previousGid = {}) override {
-        if (!url.starts_with("http://") && !url.starts_with("https://"))
-            throw std::invalid_argument("Expected an HTTP(S) URL");
+                      std::string previousGid = {}, const Options& settings = {}) override {
+        const bool torrent = isTorrent(url);
+        const bool magnet = url.starts_with("magnet:?");
+        const bool ed2k = url.starts_with("ed2k://|file|");
+        auto regular = [](std::string_view source) {
+            return source.starts_with("http://") || source.starts_with("https://") ||
+                   source.starts_with("sftp://");
+        };
+        if (!regular(url) && !magnet && !torrent && !ed2k)
+            throw std::invalid_argument("Unsupported download source");
         if (output.empty()) throw std::invalid_argument("Specify an output file");
         auto path = fs::absolute(output);
         auto existing = fs::symlink_status(path);
@@ -69,27 +76,68 @@ public:
         fs::create_directories(path.parent_path());
         Json options = Json::object();
         options["dir"] = utf8(path.parent_path());
-        options["out"] = utf8(path.filename());
+        if (!torrent && !magnet) options["out"] = utf8(path.filename());
         options["auto-file-renaming"] = "false";
         options["allow-overwrite"] = "false";
         options["continue"] = "false";
         // 3.1.x validates its own state-dir record. Never infer resume data
         // from an arbitrary existing file's length.
         if (!previousGid.empty()) options["gid"] = previousGid;
-        options["media"] = "file";
+        options["media"] = "auto";
         options["max-tries"] = "2";
         options["split"] = "4";
         options["max-connection-per-server"] = "4";
         options["min-split-size"] = "1M";
-        return rpc_.call("addUri", Json::array({Json::array({url}), options})).get<std::string>();
+        Json sources = Json::array({url});
+        // Never forward arbitrary options such as execution hooks or output paths.
+        static const std::set<std::string> allowed{
+            "max-download-limit", "all-proxy", "referer", "user-agent", "checksum",
+            "select-file", "media", "media-format", "media-video", "media-audio",
+            "media-subtitles", "media-record-time", "max-tries", "seed-time", "bt-max-peers"};
+        for (const auto& [key, value] : settings) {
+            if (value.empty()) continue;
+            if (key == "mirrors") {
+                std::istringstream lines(value);
+                for (std::string link; std::getline(lines, link);) {
+                    if (link.empty()) continue;
+                    if (!regular(url) || !regular(link)) throw std::invalid_argument("Invalid mirror");
+                    sources.push_back(link);
+                }
+            } else if (key == "split") {
+                int count = 0;
+                auto end = value.data() + value.size();
+                auto parsed = std::from_chars(value.data(), end, count);
+                if (parsed.ptr != end || parsed.ec != std::errc{} || count < 1 || count > 64)
+                    throw std::invalid_argument("Connections must be 1-64");
+                options["split"] = value;
+                options["max-connection-per-server"] = value;
+            } else if (allowed.contains(key)) {
+                if (value.find_first_of("\r\n") != std::string::npos)
+                    throw std::invalid_argument("Invalid option value");
+                options[key] = value;
+            } else throw std::invalid_argument("Unsupported option");
+        }
+        if (torrent)
+            return rpc_.call("addTorrent", Json::array({torrentData(url), Json::array(), options})).get<std::string>();
+        return rpc_.call("addUri", Json::array({sources, options})).get<std::string>();
     }
 
     TaskStatus status(const std::string& gid) override {
         auto data = rpc_.call("tellStatus", Json::array({gid, Json::array({
-            "status", "completedLength", "totalLength", "downloadSpeed", "errorCode"})}));
+            "status", "completedLength", "totalLength", "downloadSpeed", "errorCode", "media"})}));
         auto number = [&](const char* key) { return std::stoull(data.value(key, "0")); };
-        return {parseState(data.at("status").get<std::string>()), number("completedLength"),
-                number("totalLength"), number("downloadSpeed"), data.value("errorCode", "")};
+        TaskStatus result{parseState(data.at("status").get<std::string>()), number("completedLength"),
+                          number("totalLength"), number("downloadSpeed"), data.value("errorCode", "")};
+        if (data.contains("media") && data["media"].is_object()) {
+            const auto& media = data["media"];
+            result.phase = media.value("protocol", "") + " " + media.value("state", "");
+            if (media.contains("progress")) {
+                const auto& v = media.at("progress");
+                if (v.is_number()) result.mediaProgress = v.get<float>();
+                else if (v.is_string()) result.mediaProgress = std::strtof(v.get<std::string>().c_str(), nullptr);
+            }
+        }
+        return result;
     }
 
     void pause(const std::string& gid) override { rpc_.call("pause", Json::array({gid})); }

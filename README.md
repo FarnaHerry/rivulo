@@ -2,6 +2,10 @@
 
 Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(S) 多任务下载、暂停和继续、取消、重试、历史记录、搜索、筛选与明暗主题。点击「新建下载」填写地址、文件名和保存位置。移除记录不会删除本地文件。
 
+新建任务还可填写 SFTP、磁力链接、ED2K 文件链接，或通过「种子」选择本地 Torrent。BT 的实际文件名由种子决定。展开「高级选项」设置同一文件的镜像源、连接数、限速、代理、校验值和 BT 文件编号。HLS 与 DASH 默认自动识别，也可以指定类型、容器和音视频轨道。
+
+队列的 `add` 命令支持可选的 `options` 对象，例如 `{"split":"4","max-download-limit":"2M","media":"auto"}`。选项会保存到本地数据库，请避免填入长期凭据。
+
 ## 构建与运行
 
 安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git、Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，从仓库根目录构建。无参数启动 HuxerUI 窗口。

@@ -67,7 +67,7 @@ public:
             throw std::runtime_error("Missing aria2-next. Run python scripts/fetch_engine.py");
         fs::create_directories(state);
         const std::string options = "--no-conf --quiet --enable-rpc --rpc-listen-all=false "
-            "--enable-dht=false --rpc-listen-port=" + std::to_string(port) +
+            "--rpc-max-request-size=16M --rpc-listen-port=" + std::to_string(port) +
             " --rpc-secret=" + secret + " --stop-with-process=";
 #ifdef _WIN32
         // exe and state are absolute paths, with no trailing path separator.

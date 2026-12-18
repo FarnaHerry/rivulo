@@ -1,6 +1,7 @@
 module;
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXWebSocket.h>
+#include <ixwebsocket/IXBase64.h>
 
 export module rivulo.aria2.rpc;
 
@@ -10,6 +11,18 @@ import nlohmann.json;
 namespace rivulo::aria2 {
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
+
+export std::string torrentData(const std::string& source) {
+    std::filesystem::path path(std::u8string(source.begin(), source.end()));
+    if (!path.is_absolute() || !std::filesystem::is_regular_file(path) ||
+        std::filesystem::file_size(path) > 8 * 1024 * 1024)
+        throw std::invalid_argument("Expected an absolute path to a torrent up to 8 MiB");
+    std::ifstream file(path, std::ios::binary);
+    std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    if (bytes.empty() || bytes.front() != 'd' || file.bad())
+        throw std::runtime_error("Cannot read torrent");
+    return macaron::Base64::Encode(bytes);
+}
 
 export struct Network {
     Network() {

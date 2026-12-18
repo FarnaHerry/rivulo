@@ -4,6 +4,11 @@ import std;
 
 export namespace rivulo {
 enum class State { queued, downloading, paused, complete, failed, removed };
+using Options = std::map<std::string, std::string>;
+
+bool isTorrent(const std::string& url) {
+    return url.ends_with(".torrent") && !url.contains("://");
+}
 
 struct TaskStatus {
     State state;
@@ -11,6 +16,8 @@ struct TaskStatus {
     std::uint64_t total;
     std::uint64_t speed;
     std::string errorCode;
+    float mediaProgress = 0;
+    std::string phase;
     bool operator==(const TaskStatus&) const = default;
 };
 
@@ -20,7 +27,7 @@ class DownloadEngine {
 public:
     virtual ~DownloadEngine() = default;
     virtual std::string start(std::string url, const std::filesystem::path& output,
-                              std::string previousGid = {}) = 0;
+                              std::string previousGid = {}, const Options& options = {}) = 0;
     virtual TaskStatus status(const std::string& gid) = 0;
     virtual void pause(const std::string& gid) = 0;
     virtual void resume(const std::string& gid) = 0;

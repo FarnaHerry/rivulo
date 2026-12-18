@@ -17,6 +17,7 @@ export struct Download {
     fs::path path;
     std::string gid;
     TaskStatus status{};
+    Options options;
     bool active() const {
         return status.state == State::queued || status.state == State::downloading ||
                status.state == State::paused;
@@ -33,6 +34,8 @@ std::string encode(const Download& task) {
     doc["completed"] = task.status.completed;
     doc["total"] = task.status.total;
     doc["error"] = task.status.errorCode;
+    doc["options"] = Json::object();
+    for (const auto& [key, value] : task.options) doc["options"][key] = value;
     return doc.dump();
 }
 
@@ -42,10 +45,15 @@ Download decode(std::uint64_t id, const char* payload) {
     auto state = doc.at("state").get<int>();
     if (state < 0 || state > static_cast<int>(State::removed))
         throw std::runtime_error("Invalid task state");
+    Options options;
+    if (doc.contains("options")) {
+        for (const auto& item : doc.at("options").items())
+            options.emplace(item.key(), item.value().get<std::string>());
+    }
     return {id, doc.at("url").get<std::string>(), std::u8string(path.begin(), path.end()),
             doc.at("gid").get<std::string>(),
             {static_cast<State>(state), doc.at("completed").get<std::uint64_t>(),
-             doc.at("total").get<std::uint64_t>(), 0, doc.at("error").get<std::string>()}};
+             doc.at("total").get<std::uint64_t>(), 0, doc.at("error").get<std::string>()}, std::move(options)};
 }
 
 export class TaskRepository {

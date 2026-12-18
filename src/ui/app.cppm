@@ -96,17 +96,45 @@ View ActionButton(Id id, Action action, std::string label, Color color) {
       .OnClick([id, action] { service->command(id, action); });
 }
 
+using Fields = std::map<std::string, TextEditingValue>;
+
+View OptionField(huxerui::State<Fields> fields, std::string key, std::string label) {
+  auto initial = fields->contains(key) ? fields->at(key) : TextEditingValue{};
+  return TextField(initial).Label(label).OnChanged([fields, key](const TextEditingValue& value) {
+    fields.Update([&](Fields& options) { options[key] = value; });
+  });
+}
+
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
   auto url = UseState(TextEditingValue{});
   auto name = UseState(TextEditingValue{});
+  auto advanced = UseState(false);
+  auto fields = UseState(Fields{});
+  auto mirrors = UseState(TextEditingValue{});
+  auto mode = UseState(std::size_t{0});
+  auto format = UseState(std::size_t{0});
+  const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
+  const std::vector<std::string> formats{"mp4", "mkv"};
   auto picker = UseService<FilePicker>();
   auto scope = UseTaskScope();
   const auto& c = UseTheme().colors;
   return Column {
     Head("新建下载", 21, c.on_surface),
-    TextField(url).Label("下载地址").Placeholder("https://")
-        .OnChanged([url](const TextEditingValue& text) { url = text; }),
+    Row {
+      TextField(url).Label("下载地址").Placeholder("HTTP(S)、SFTP、Magnet 或 ED2K")
+          .OnChanged([url](const TextEditingValue& text) { url = text; }).With(Grow()),
+      Button("种子").With(Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url] {
+        scope.Launch([picker, model, url]() -> Task<void> {
+          FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
+          auto file = co_await picker->OpenFileAsync(std::move(filter));
+          if (file && file->AsFile()) {
+            url = TextEditingValue::FromText(file->AsFile()->Path());
+            model->grants.push_back(*file);
+          }
+        });
+      }),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
     TextField(name).Label("文件名").Placeholder("留空时从地址提取")
         .OnChanged([name](const TextEditingValue& text) { name = text; }),
     Row {
@@ -122,19 +150,59 @@ View NewTask(ModelPtr model) {
         });
       }),
     }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+    Switch("高级选项", advanced).OnChanged([advanced](bool value) { advanced = value; }),
+    !advanced.Get() ? View{} : View(Column {
+      Row {
+        OptionField(fields, "split", "连接数 1–64").With(Grow()),
+        OptionField(fields, "max-download-limit", "限速，如 2M").With(Grow()),
+      }.With(Spacing(12)),
+      TextField(mirrors).Label("同一文件的镜像地址，每行一个")
+          .LineLimits(TextFieldLineLimits::MultiLine(2, 5))
+          .OnChanged([mirrors](const TextEditingValue& text) { mirrors = text; }),
+      OptionField(fields, "checksum", "文件校验，如 sha-256=…"),
+      OptionField(fields, "all-proxy", "代理服务器"),
+      OptionField(fields, "user-agent", "User-Agent"),
+      OptionField(fields, "referer", "Referer"),
+      OptionField(fields, "select-file", "BT 文件编号，如 1-3,5"),
+      Row {
+        Select(modes, mode, [](const std::string& s) { return Text(s).Key(s); })
+            .Label("媒体类型").OnChanged([mode](std::size_t i) { mode = i; }).With(Grow()),
+        Select(formats, format, [](const std::string& s) { return Text(s).Key(s); })
+            .Label("媒体格式").OnChanged([format](std::size_t i) { format = i; }).With(Grow()),
+      }.With(Spacing(12)),
+      OptionField(fields, "media-video", "视频轨道 ID 或 best"),
+      OptionField(fields, "media-audio", "音轨 ID 或语言"),
+      OptionField(fields, "media-subtitles", "字幕 ID 或语言"),
+      OptionField(fields, "media-record-time", "直播录制秒数"),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch))),
     Row {
       Spacer(),
       Chip("取消").OnChanged([model](bool) { model->adding = false; model->error = std::string{}; }),
-      Button("开始下载").OnClick([model, url, name] {
+      Button("开始下载").OnClick([=] {
         auto link = url->text;
-        if (!link.starts_with("http://") && !link.starts_with("https://")) {
-          model->error = std::string("请输入 HTTP 或 HTTPS 地址");
+        const bool magnet = link.starts_with("magnet:?");
+        const bool ed2k = link.starts_with("ed2k://|file|");
+        if (!link.starts_with("http://") && !link.starts_with("https://") &&
+            !link.starts_with("sftp://") && !magnet && !ed2k && !isTorrent(link)) {
+          model->error = std::string("请输入支持的下载地址或选择种子文件");
           return;
+        }
+        Options options;
+        if (advanced.Get()) {
+          for (const auto& [key, field] : fields.Get()) options[key] = field.text;
+          options["mirrors"] = mirrors->text;
+          options["media"] = modes[mode.Get()];
+          options["media-format"] = formats[format.Get()];
         }
         auto file = name->text;
         if (file.empty()) {
           auto base = link.substr(0, link.find_first_of("?#"));
           file = base.substr(base.rfind('/') + 1);
+          if (magnet) file = std::format("Magnet-{:x}", std::hash<std::string>{}(link));
+          if (isTorrent(link)) file = displayPath(asPath(link).stem());
+          if (ed2k) file = link.substr(13, link.find('|', 13) - 13);
+          if (base.ends_with(".m3u8") || base.ends_with(".mpd"))
+            file = displayPath(asPath(file).stem()) + "." + formats[advanced.Get() ? format.Get() : 0];
           if (file.empty()) file = "download";
         }
         auto folder = asPath(model->folder->text);
@@ -143,7 +211,7 @@ View NewTask(ModelPtr model) {
           model->error = std::string("请使用绝对目录和有效的文件名");
           return;
         }
-        service->add(link, folder / asPath(file));
+        service->add(link, folder / asPath(file), std::move(options));
         model->error = std::string{};
         model->filter = 0;
         model->query = TextEditingValue{};
@@ -159,11 +227,12 @@ View TaskRow(ModelPtr model, Id id) {
   const auto& row = model->rows.at(id).Get();
   const auto& s = row.status;
   const auto& c = UseTheme().colors;
-  auto ratio = s.total ? std::min(1.0F, float(s.completed) / float(s.total)) : 0.0F;
+  auto ratio = s.total ? std::min(1.0F, float(s.completed) / float(s.total)) : std::clamp(s.mediaProgress, 0.F, 1.F);
   auto desc = std::string(titles[group(s.state)]);
   if (s.state == Status::failed) desc = "失败 · " + s.errorCode;
   if (s.state == Status::removed) desc = "已取消";
   if (s.state == Status::downloading) desc += "   " + bytes(s.speed) + "/s";
+  if (!s.phase.empty()) desc += "  " + s.phase;
   auto size = s.total ? bytes(s.completed) + "  /  " + bytes(s.total) : bytes(s.completed);
   if (s.speed && s.total > s.completed) {
     auto remaining = (s.total - s.completed) / s.speed;
@@ -189,7 +258,7 @@ View TaskRow(ModelPtr model, Id id) {
       Row {
         Text(size),
         Spacer(),
-        Text(s.total ? std::format("{:.0f}%", ratio * 100) : "—"),
+        Text(s.total || ratio > 0 ? std::format("{:.0f}%", ratio * 100) : "—"),
       }.With(Foreground(c.on_surface_variant), FontSize(12)),
       Text(displayPath(row.path.parent_path())).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
           .With(FontSize(12), Foreground(c.on_surface_variant)),

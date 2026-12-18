@@ -63,7 +63,13 @@ int queue(const fs::path& exe, const fs::path& root) {
             if (op == "quit") break;
             if (op == "add") {
                 auto file = request.at("path").get<std::string>();
-                service.add(request.at("url").get<std::string>(), std::u8string(file.begin(), file.end()));
+                rivulo::Options options;
+                if (request.contains("options")) {
+                    for (const auto& item : request.at("options").items())
+                        options.emplace(item.key(), item.value().get<std::string>());
+                }
+                service.add(request.at("url").get<std::string>(), std::u8string(file.begin(), file.end()),
+                            std::move(options));
             } else service.command(request.at("id").get<std::uint64_t>(), actions.at(op));
         } catch (const std::exception&) {
             Json error = Json::object();

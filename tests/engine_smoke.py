@@ -72,6 +72,8 @@ class QueueClient:
             event = self.events.get(timeout=20)
             if event is None or ("id" not in event and event.get("error")):
                 raise AssertionError(event)
+            if event.get("status") == "failed" and fields.get("status") != "failed":
+                raise AssertionError(event)
             if all(event.get(k) == v for k, v in fields.items()):
                 return event
         raise AssertionError(fields)
@@ -183,6 +185,31 @@ class EngineTest(unittest.TestCase):
         self.dest.write_bytes(b"keep")
         self.assertIn("new output file", self.invoke("/file", ok=False))
         self.assertEqual(self.dest.read_bytes(), b"keep")
+
+    def test_options_and_mirror(self):
+        with QueueClient(self.dest.parent / "state") as client:
+            client.send("add", url=self.base + "/file", path=str(self.dest),
+                        options={"mirrors": self.base + "/other", "split": "2",
+                                 "checksum": "sha-256=" + hashlib.sha256(DATA).hexdigest()})
+            client.until(id=1, status="complete")
+            client.send("add", url=self.base + "/file", path=str(self.dest.with_suffix(".bad")),
+                        options={"split": "0"})
+            client.until(id=2, status="failed")
+        self.verify_file()
+
+    def test_private_torrent(self):
+        pieces = b"".join(hashlib.sha1(DATA[i:i+262144]).digest()
+                          for i in range(0, len(DATA), 262144))
+        info = (b"d6:lengthi8388608e4:name8:seed.bin12:piece lengthi262144e6:pieces640:"
+                + pieces + b"7:privatei1ee")
+        torrent = self.dest.with_suffix(".torrent")
+        seed = (self.base + "/seed.bin").encode()
+        torrent.write_bytes(b"d4:info" + info + b"8:url-list" +
+                            str(len(seed)).encode() + b":" + seed + b"e")
+        with QueueClient(self.dest.parent / "state") as client:
+            client.send("add", url=str(torrent), path=str(self.dest), options={"seed-time": "0"})
+            client.until(id=1, status="complete")
+        self.assertEqual(self.dest.with_name("seed.bin").read_bytes(), DATA)
 
 
 if __name__ == "__main__":

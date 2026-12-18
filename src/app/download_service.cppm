@@ -50,7 +50,7 @@ export class DownloadService {
 
     void launch(Download& task) {
         try {
-            task.gid = engine().start(task.url, task.path, task.gid);
+            task.gid = engine().start(task.url, task.path, task.gid, task.options);
             task.status = {};
         } catch (const std::exception& ex) {
             task.status.state = State::failed;
@@ -164,13 +164,14 @@ public:
         : exe_(std::move(exe)), root_(std::move(root)), sink_(std::move(sink)),
           worker_([this](std::stop_token stop) { run(stop); }) {}
 
-    void add(std::string url, fs::path path) {
-        post([this, url = std::move(url), path = std::move(path)] {
+    void add(std::string url, fs::path path, Options options = {}) {
+        post([this, url = std::move(url), path = std::move(path), options = std::move(options)] {
             auto dest = fs::absolute(path).lexically_normal();
             for (const auto& [id, row] : tasks_)
                 if (row.active() && row.path == dest)
                     throw std::runtime_error("Destination is already in use");
             Download row{0, url, dest};
+            row.options = options;
             row.id = store_->insert(row);
             launch(tasks_.emplace(row.id, std::move(row)).first->second);
         });
