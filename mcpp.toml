@@ -1,0 +1,14 @@
+[package]
+name        = "rivulo"
+version     = "0.1.0"
+standard    = "c++23"
+description = "Rivulo desktop download manager"
+license     = "MIT"
+repo        = "https://github.com/FarnaHerry/rivulo"
+
+[toolchain]
+default = "llvm@22.1.8"
+
+# Enable when the first HUI window is added.
+# [dependencies]
+# huxerui = { path = "../HuxerUI" }
