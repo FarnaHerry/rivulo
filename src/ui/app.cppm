@@ -64,11 +64,14 @@ const auto& icon = ::app::images::rivulo;
 
 using Fields = std::map<std::string, TextEditingValue>;
 
+enum class Issue { none, url, path, connections };
+
 struct Draft {
   huxerui::State<TextEditingValue> url{TextEditingValue{}}, name{TextEditingValue{}}, mirrors{TextEditingValue{}};
   huxerui::State<bool> advanced{false};
   huxerui::State<Fields> fields{Fields{}};
   huxerui::State<std::size_t> mode{0}, format{0};
+  huxerui::State<Issue> issue{Issue::none};
 };
 
 enum class SortField { added, name, size };
@@ -196,11 +199,13 @@ Indication feedback(Color color) {
                     .hover = IndicationLayer{.fill = hover}, .press = IndicationLayer{.fill = press}};
 }
 
-View OptionField(huxerui::State<Fields> fields, std::string key, std::string label) {
+View OptionField(huxerui::State<Fields> fields, std::string key, std::string label,
+                 std::function<void()> edited = {}) {
   auto initial = fields->contains(key) ? fields->at(key) : TextEditingValue{};
   return TextField(initial).Variant(TextFieldVariant::Outlined).Label(label)
-      .OnChanged([fields, key](const TextEditingValue& value) {
+      .OnChanged([fields, key, edited](const TextEditingValue& value) {
         fields.Update([&](Fields& options) { options[key] = value; });
+        if (edited) edited();
       });
 }
 
@@ -224,7 +229,7 @@ ScrollBar UseScrollRail() {
 
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
-  auto [url, name, mirrors, advanced, fields, mode, format] = model->draft;
+  auto [url, name, mirrors, advanced, fields, mode, format, issue] = model->draft;
   const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
   const std::vector<std::string> formats{"mp4", "mkv"};
   auto picker = UseService<FilePicker>();
@@ -232,6 +237,14 @@ View NewTask(ModelPtr model) {
   const auto& c = UseTheme().colors;
   const auto invalidUrl = UseString(msg::invalidUrl), invalidPath = UseString(msg::invalidPath);
   const auto invalidCount = UseString(msg::invalidCount);
+  auto validation = issue.Get() == Issue::url ? invalidUrl : issue.Get() == Issue::path ? invalidPath :
+                    issue.Get() == Issue::connections ? invalidCount : std::string{};
+  auto clear = [issue](Issue changed) {
+    if (issue.Get() == changed) issue = Issue::none;
+  };
+  // Outlined fields reserve space above the border for the floating label.
+  // Align the picker with the bottom of the 36 dp editor, excluding that inset.
+  const Frame pickerFrame{.width = 88, .height = 36};
   return Column {
     Row {
       Head(model->reviewing.empty() ? UseString(msg::newTask) : UseString(msg::review), 20, c.on_surface),
@@ -243,37 +256,42 @@ View NewTask(ModelPtr model) {
         Row {
           TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(msg::url)).Placeholder(UseString(msg::urlHint))
               .LeadingIcon(symbol(Glyph::link))
-              .OnChanged([url](const TextEditingValue& text) { url = text; }).With(Grow()),
-          Button(UseString(msg::torrent)).With(Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url] {
-            scope.Launch([picker, model, url]() -> Task<void> {
+              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow()),
+          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
+            scope.Launch([picker, model, url, clear]() -> Task<void> {
               FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
               auto file = co_await picker->OpenFileAsync(std::move(filter));
               if (file && file->AsFile()) {
                 url = TextEditingValue::FromText(file->AsFile()->Path());
+                clear(Issue::url);
                 model->grants.push_back(*file);
               }
             });
           }),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
         TextField(name).Variant(TextFieldVariant::Outlined).Label(UseString(msg::filename)).Placeholder(UseString(msg::nameHint))
-            .OnChanged([name](const TextEditingValue& text) { name = text; }),
+            .OnChanged([name, clear](const TextEditingValue& text) { name = text; clear(Issue::path); }),
         Row {
           TextField(model->folder).Variant(TextFieldVariant::Outlined).Label(UseString(msg::folder))
-              .OnChanged([model](const TextEditingValue& text) { model->folder = text; }).With(Grow()),
-          Button(UseString(msg::browse)).With(Enabled(picker->CanOpenDirectories(true))).OnClick([scope, picker, model] {
-            scope.Launch([picker, model]() -> Task<void> {
+              .OnChanged([model, clear](const TextEditingValue& text) { model->folder = text; clear(Issue::path); }).With(Grow()),
+          Button(UseString(msg::browse)).With(pickerFrame, Enabled(picker->CanOpenDirectories(true))).OnClick([scope, picker, model, clear] {
+            scope.Launch([picker, model, clear]() -> Task<void> {
               auto selected = co_await picker->OpenDirectoryAsync(true);
               if (selected && selected->AsFile()) {
                 model->folder = TextEditingValue::FromText(selected->AsFile()->Path());
+                clear(Issue::path);
                 model->grants.push_back(*selected);
               }
             });
           }),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
-        Switch(UseString(msg::advanced), advanced).OnChanged([advanced](bool value) { advanced = value; }),
+        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
+        Switch(UseString(msg::advanced), advanced).OnChanged([advanced, clear](bool value) {
+          advanced = value;
+          if (!value) clear(Issue::connections);
+        }),
         !advanced.Get() ? View{} : View(Column {
           Row {
-            OptionField(fields, "split", UseString(msg::connections)).With(Grow()),
+            OptionField(fields, "split", UseString(msg::connections), [clear] { clear(Issue::connections); }).With(Grow()),
             OptionField(fields, "max-download-limit", UseString(msg::limit)).With(Grow()),
           }.With(Spacing(12)),
           TextField(mirrors).Variant(TextFieldVariant::Outlined).Label(UseString(msg::mirrors))
@@ -285,10 +303,16 @@ View NewTask(ModelPtr model) {
           OptionField(fields, "referer", "Referer"),
           OptionField(fields, "select-file", UseString(msg::fileIds)),
           Row {
-            Select(modes, mode, [](const std::string& s) { return Text(s).Key(s); })
-                .Label(UseString(msg::media)).OnChanged([mode](std::size_t i) { mode = i; }).With(Grow()),
-            Select(formats, format, [](const std::string& s) { return Text(s).Key(s); })
-                .Label(UseString(msg::format)).OnChanged([format](std::size_t i) { format = i; }).With(Grow()),
+            Column {
+              Text(UseString(msg::media)).With(FontSize(13), Foreground(c.on_surface_variant)),
+              Select(modes, mode, [](const std::string& s) { return Text(s).Key(s); })
+                  .Label(UseString(msg::media)).OnChanged([mode](std::size_t i) { mode = i; }),
+            }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
+            Column {
+              Text(UseString(msg::format)).With(FontSize(13), Foreground(c.on_surface_variant)),
+              Select(formats, format, [](const std::string& s) { return Text(s).Key(s); })
+                  .Label(UseString(msg::format)).OnChanged([format](std::size_t i) { format = i; }),
+            }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
           }.With(Spacing(12)),
           OptionField(fields, "media-video", UseString(msg::video)),
           OptionField(fields, "media-audio", UseString(msg::audio)),
@@ -297,9 +321,9 @@ View NewTask(ModelPtr model) {
         }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch))),
       }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
     }.With(UseScrollRail(), Grow()),
-    model->error->empty() ? View{} : View(Text(model->error).With(Foreground(c.error))),
     Row {
-      Spacer(),
+      Text(validation).LineLimit(2).Overflow(TextOverflow::Ellipsis)
+          .With(Grow(), FontSize(13), Foreground(c.error)),
       Theme(ThemeDefinition{}.Set(ButtonStyle{
           .background = c.background, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),
@@ -309,11 +333,13 @@ View NewTask(ModelPtr model) {
         })),
       Button(UseString(msg::start)).OnClick([=] {
         auto link = url->text;
+        if (auto first = link.find_first_not_of(" \r\n\t"); first != std::string::npos)
+          link = link.substr(first, link.find_last_not_of(" \r\n\t") - first + 1);
         const bool magnet = link.starts_with("magnet:?");
         const bool ed2k = link.starts_with("ed2k://|file|");
         if (!link.starts_with("http://") && !link.starts_with("https://") &&
             !link.starts_with("sftp://") && !magnet && !ed2k && !isTorrent(link)) {
-          model->error = invalidUrl;
+          issue = Issue::url;
           return;
         }
         Options options{{"split", std::to_string(model->prefs->connections)}};
@@ -324,7 +350,7 @@ View NewTask(ModelPtr model) {
           auto end = split.data() + split.size();
           auto parsed = std::from_chars(split.data(), end, count);
           if (parsed.ec != std::errc{} || parsed.ptr != end || count < 1 || count > 64) {
-            model->error = invalidCount;
+            issue = Issue::connections;
             return;
           }
           options["mirrors"] = mirrors->text;
@@ -345,7 +371,7 @@ View NewTask(ModelPtr model) {
         auto folder = asPath(model->folder->text);
         if (!folder.is_absolute() || file == "." || file == ".." ||
             file.find_first_of("/\\:\r\n") != std::string::npos) {
-          model->error = invalidPath;
+          issue = Issue::path;
           return;
         }
         service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}));
@@ -355,8 +381,8 @@ View NewTask(ModelPtr model) {
         model->query = TextEditingValue{};
         model->adding = false;
       }),
-    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
-  }.With(Frame{.width = 590, .height = advanced.Get() ? 600.0F : 410.0F},
+    }.With(Padding(railGutter), Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+  }.With(Frame{.width = 590, .height = advanced.Get() ? 600.0F : 364.0F},
          Spacing(14), Padding(22), CornerRadius(16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
