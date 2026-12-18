@@ -4,7 +4,8 @@
 #endif
 
 import std;
-import rivulo.aria2.engine;
+import rivulo.download_service;
+import nlohmann.json;
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -21,6 +22,50 @@ const char* label(State state) {
         case State::removed: return "removed";
     }
     std::unreachable();
+}
+
+// Local JSON Lines control channel. No listener, shell or external commands.
+int queue(const fs::path& exe, const fs::path& root) {
+    using Json = nlohmann::json;
+    using rivulo::Action;
+    std::mutex out;
+    auto write = [&](const Json& event) {
+        std::lock_guard lock(out);
+        std::cout << event.dump() << std::endl;
+    };
+    rivulo::DownloadService service(exe, root, [&](rivulo::Change change) {
+        Json event = Json::object();
+        if (change.task) {
+            const auto& row = *change.task;
+            event["id"] = row.id;
+            event["status"] = label(row.status.state);
+            event["completed"] = row.status.completed;
+            event["total"] = row.status.total;
+            event["speed"] = row.status.speed;
+            event["error"] = row.status.errorCode;
+        } else if (change.forgotten) event["forgotten"] = change.forgotten;
+        else event["error"] = change.error;
+        write(event);
+    });
+    const std::map<std::string, Action> actions{
+        {"pause", Action::pause}, {"resume", Action::resume}, {"cancel", Action::cancel},
+        {"retry", Action::retry}, {"forget", Action::forget}};
+    for (std::string line; std::getline(std::cin, line);) {
+        try {
+            auto request = Json::parse(line);
+            auto op = request.at("op").get<std::string>();
+            if (op == "quit") break;
+            if (op == "add") {
+                auto file = request.at("path").get<std::string>();
+                service.add(request.at("url").get<std::string>(), std::u8string(file.begin(), file.end()));
+            } else service.command(request.at("id").get<std::uint64_t>(), actions.at(op));
+        } catch (const std::exception&) {
+            Json error = Json::object();
+            error["error"] = "Invalid command";
+            write(error);
+        }
+    }
+    return 0;
 }
 
 // Console probe only. The engine has no dependency on this polling loop.
@@ -98,11 +143,12 @@ int main(int argc, char** argv) try {
         return std::string(text.begin(), text.end());
     };
     const auto probe = argc == 5 ? arg(4) : "";
+    if (argc == 2 && arg(1) == "queue") return queue(exe, stateDirectory());
     if (!(argc == 2 && arg(1) == "engine") &&
         !(argc == 4 && arg(1) == "download") &&
         !(argc == 5 && arg(1) == "probe" &&
           (probe == "pause" || probe == "cancel" || probe == "remove"))) {
-        std::println(stderr, "Usage: rivulo engine | download URL FILE | probe URL FILE pause|cancel|remove");
+        std::println(stderr, "Usage: rivulo engine | queue | download URL FILE | probe URL FILE pause|cancel|remove");
         return 2;
     }
     rivulo::aria2::Aria2Engine engine(exe, stateDirectory());

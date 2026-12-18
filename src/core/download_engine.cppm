@@ -11,6 +11,7 @@ struct TaskStatus {
     std::uint64_t total;
     std::uint64_t speed;
     std::string errorCode;
+    bool operator==(const TaskStatus&) const = default;
 };
 
 // P1 uses the engine GID as a session-local handle. Calls are serialized by
@@ -18,7 +19,8 @@ struct TaskStatus {
 class DownloadEngine {
 public:
     virtual ~DownloadEngine() = default;
-    virtual std::string start(std::string url, const std::filesystem::path& output) = 0;
+    virtual std::string start(std::string url, const std::filesystem::path& output,
+                              std::string previousGid = {}) = 0;
     virtual TaskStatus status(const std::string& gid) = 0;
     virtual void pause(const std::string& gid) = 0;
     virtual void resume(const std::string& gid) = 0;

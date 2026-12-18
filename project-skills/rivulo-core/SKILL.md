@@ -5,11 +5,11 @@ description: 迁移 TinyNext 下载核心、设计任务接口或修改 aria2-ne
 
 # 下载核心
 
-## P1 控制台原型
+## 引擎与应用层
 
-- `src/core/download_engine.cppm` 定义接口。当前由单个调用方串行操作，GID 仅在本次引擎会话内使用。接入 HUI 前把调用移至应用层后台服务。
+- `src/core/download_engine.cppm` 定义接口。`src/app/download_service.cppm` 在单个工作线程上串行执行引擎命令，按应用任务 ID 通知变化。界面通过该服务提交操作。
 - `src/core/aria2/` 的 `process` 管理子进程，`rpc` 通过一条本机 WebSocket 收发 JSON-RPC 和通知，`engine` 映射命令和状态。通知只唤醒调用方，最终状态、进度和错误由 `tellStatus` 确认。
-- `src/main.cpp` 中的 `probe` 用来验证暂停恢复、取消和移除已完成记录。跨启动恢复、自动重试及多任务调度尚未接入。
+- `src/main.cpp` 中的 `probe` 验证单个任务，`queue` 用 JSON Lines 驱动后台服务。使用 `tests/engine_smoke.py` 验证两条路径。
 
 ## 迁移参考
 

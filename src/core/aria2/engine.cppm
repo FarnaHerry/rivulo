@@ -54,13 +54,17 @@ public:
     }
 
     std::string version() { return rpc_.call("getVersion").at("version").get<std::string>(); }
+    bool alive() { return !process_.exited(); }
 
-    std::string start(std::string url, const fs::path& output) override {
+    std::string start(std::string url, const fs::path& output,
+                      std::string previousGid = {}) override {
         if (!url.starts_with("http://") && !url.starts_with("https://"))
             throw std::invalid_argument("Expected an HTTP(S) URL");
         if (output.empty()) throw std::invalid_argument("Specify an output file");
         auto path = fs::absolute(output);
-        if (!path.has_filename() || fs::exists(fs::symlink_status(path)))
+        auto existing = fs::symlink_status(path);
+        if (!path.has_filename() || (fs::exists(existing) &&
+            (previousGid.empty() || !fs::is_regular_file(existing))))
             throw std::invalid_argument("Specify a new output file");
         fs::create_directories(path.parent_path());
         Json options = Json::object();
@@ -69,6 +73,9 @@ public:
         options["auto-file-renaming"] = "false";
         options["allow-overwrite"] = "false";
         options["continue"] = "false";
+        // 3.1.x validates its own state-dir record. Never infer resume data
+        // from an arbitrary existing file's length.
+        if (!previousGid.empty()) options["gid"] = previousGid;
         options["media"] = "file";
         options["max-tries"] = "2";
         options["split"] = "4";

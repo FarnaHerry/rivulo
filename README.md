@@ -1,6 +1,6 @@
 # Rivulo
 
-Rivulo 是使用 C++23 和 mcpp 构建的开源桌面下载器。目前是控制台原型，可通过 aria2-next 下载单个 HTTP(S) 文件。图形界面、后台任务队列和跨启动恢复仍在规划中。
+Rivulo 是使用 C++23 和 mcpp 构建的开源桌面下载器。控制台支持 HTTP(S) 单文件下载和后台多任务队列。
 
 ## 构建与运行
 
@@ -21,6 +21,10 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 
 仅从可信的仓库根目录运行，程序会启动当前目录下的 `engines/aria2-next[.exe]`。下载命令的最后一个参数是新文件路径，已有文件不会覆盖。Windows 默认把引擎状态放在 `%LOCALAPPDATA%\Rivulo\aria2-state`。可用 `RIVULO_STATE_DIR` 指定独立的状态根目录，避免多个进程共用。
 
+## 后台队列
+
+从仓库根运行 `mcpp run -- queue`。每行输入一个 JSON 命令，标准输出逐行返回有变化的任务。添加任务用 `{"op":"add","url":"https://example.org/","path":"target/page.html"}`。按返回的 ID 执行 `{"op":"pause","id":1}`，也可用 `resume`、`cancel`、`retry`。用 `forget` 移除已停止的记录，保留文件。输入 `{"op":"quit"}` 退出。
+
 ## 验证与更新
 
 运行 `python tests/engine_smoke.py` 启动本地 HTTP 服务和真实引擎，检查下载、暂停恢复、取消、移除记录、404 和防覆盖。存在多个构建时，在命令末尾指定可执行文件路径。测试使用临时目录，当前已在 Windows x86_64 上验证。
@@ -32,6 +36,7 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 | 路径 | 用途 |
 | --- | --- |
 | `src/main.cpp` | 控制台入口与单任务验证流程 |
+| `src/app/` | 后台任务管理和变化通知 |
 | `src/ui/` | 预留给全新 HuxerUI（HUI）界面 |
 | `src/core/` | 下载接口、aria2-next 子进程与 WebSocket JSON-RPC |
 | `engines/` | 上游校验清单，二进制文件仅保存在本地 |

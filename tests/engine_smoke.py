@@ -1,5 +1,7 @@
 """Integration probe for a built Rivulo and its pinned engine. No external HTTP."""
 import hashlib
+import json
+import queue
 import os
 import re
 import subprocess
@@ -45,6 +47,46 @@ class Source(BaseHTTPRequestHandler):
             pass  # The engine closes the original connection on pause/cancel.
 
 
+class QueueClient:
+    def __init__(self, root):
+        self.events = queue.Queue()
+        env = dict(os.environ, RIVULO_STATE_DIR=str(root), NO_PROXY="127.0.0.1")
+        self.process = subprocess.Popen([EXE, "queue"], cwd=ROOT, env=env,
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        text=True, encoding="utf8")
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def read(self):
+        for line in self.process.stdout:
+            self.events.put(json.loads(line))
+        self.events.put(None)
+
+    def send(self, op, **kw):
+        print(json.dumps(dict(op=op, **kw)), file=self.process.stdin, flush=True)
+
+    def until(self, **fields):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            event = self.events.get(timeout=20)
+            if event is None or ("id" not in event and event.get("error")):
+                raise AssertionError(event)
+            if all(event.get(k) == v for k, v in fields.items()):
+                return event
+        raise AssertionError(fields)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.process.stdin.close()
+        self.process.wait(timeout=15)
+        self.reader.join()
+        self.process.stdout.close()
+        if self.process.returncode:
+            raise AssertionError(self.process.returncode)
+
+
 class EngineTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="rivulo test ")
@@ -76,6 +118,23 @@ class EngineTest(unittest.TestCase):
         output = self.invoke("/file")
         self.assertIn(f"complete {len(DATA)}/{len(DATA)}", output)
         self.verify_file()
+
+    def test_background_queue(self):
+        second = self.dest.with_name("second.bin")
+        with QueueClient(self.dest.parent / "state") as client:
+            client.send("add", url=self.base + "/slow", path=str(self.dest))
+            client.send("add", url=self.base + "/slow", path=str(second))
+            client.until(id=1, status="downloading")
+            client.until(id=2, status="downloading")
+            client.send("pause", id=1)
+            client.until(id=1, status="paused")
+            client.until(id=2, status="complete")
+            client.send("forget", id=2)
+            client.until(forgotten=2)
+            client.send("resume", id=1)
+            client.until(id=1, status="complete")
+        self.verify_file()
+        self.assertEqual(second.read_bytes(), DATA)
 
     def test_pause_resume(self):
         output = self.invoke("/slow", "pause")
