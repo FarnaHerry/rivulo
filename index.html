@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rivulo · Linux 下载</title>
+<link rel="icon" href="rivulo.png">
+<style>
+:root{--accent:#006c70;--paper:#f1f5f8;--panel:#fff;--ink:#102833;--muted:#53646b}
+@media(prefers-color-scheme:dark){:root{--accent:#87dbd9;--paper:#10171d;--panel:#1b252c;--ink:#edf7fa;--muted:#adc0c7}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 system-ui,sans-serif}
+main{max-width:820px;padding:clamp(24px,6vw,72px) 24px;margin:auto}header,a.file,footer{display:flex;align-items:center;gap:16px}
+header{font-size:23px;font-weight:700}header a{margin-left:auto;font-size:15px}
+a{color:var(--accent);text-underline-offset:4px}h1{font-size:clamp(32px,6vw,48px);margin:60px 0 0;letter-spacing:-.04em}
+p{color:var(--muted);margin:.6em 0 1.6em}a.file{background:var(--panel);margin:14px 0;border-radius:16px;padding:22px 24px;text-decoration:none;flex-wrap:wrap}
+a.file:hover{outline:2px solid var(--accent)}b{font-size:21px;color:var(--ink)}small{font-size:14px;color:var(--muted)}
+strong{margin-left:auto}footer{flex-wrap:wrap;margin-top:32px}code{font-size:14px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<header><img src="rivulo.png" width="48" height="48" alt="">Rivulo<a href="https://github.com/FarnaHerry/rivulo">GitHub ↗</a></header>
+<h1>下载 Linux 版</h1>
+<p>Rivulo 0.1.0 · x86_64 · 内含 aria2-next 3.1.5<br>桌面下载管理器，支持多源下载、断点续传和任务历史。</p>
+<a class="file" href="rivulo_0.1.0_amd64.deb" download>
+<b>DEB</b><small>Ubuntu 24.04 及兼容发行版</small><strong>下载 .deb ↓</strong></a>
+<a class="file" href="rivulo-0.1.0-1.x86_64.rpm" download>
+<b>RPM</b><small>使用 RPM 的兼容发行版</small><strong>下载 .rpm ↓</strong></a>
+<p>需要 GTK 4.14、glibc 2.39 或更高版本，以及 libepoxy 和 libsoup 3。两个安装包均未签名。下载所选安装包和 <a href="SHA256SUMS">SHA256SUMS</a>，在同一目录运行 <code>sha256sum -c --ignore-missing SHA256SUMS</code> 核对后，使用系统包管理器安装。</p>
+<footer><a href="https://github.com/FarnaHerry/rivulo/releases/tag/v0.1.0">Windows、macOS、AppImage 和压缩包 ↗</a>
+<a href="https://github.com/FarnaHerry/rivulo/releases/download/v0.1.0/aria2-next-3.1.5-source.tar.gz">引擎源码</a></footer>
+</main>
+</body>
+</html>
