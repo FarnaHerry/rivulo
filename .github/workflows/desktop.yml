@@ -39,5 +39,34 @@ jobs:
       - run: python scripts/fetch_engine.py
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: mcpp build --release
+      - name: Install native GTK and packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libsoup-3.0-dev libepoxy-dev libx11-dev libfontconfig1-dev \
+            patchelf rpm rpm2cpio cpio xvfb xauth dbus-x11 xdg-utils desktop-file-utils fonts-noto-cjk
+          mcpp build --release --sysroot path:/
+      - if: runner.os != 'Linux'
+        run: mcpp build --release
       - run: python tests/engine_smoke.py
+      - name: Verify Linux packages
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a python scripts/package.py
+        env:
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+      - name: Ensure NSIS is available
+        if: runner.os == 'Windows'
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+          }
+      - name: Verify desktop bundles
+        if: runner.os != 'Linux'
+        run: python scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rivulo-${{ runner.os }}-${{ runner.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+          compression-level: 0

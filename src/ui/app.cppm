@@ -48,6 +48,7 @@ fs::path asPath(const std::string& value) {
 
 struct Startup {
   fs::path exe, root, downloads;
+  bool (*openReleases)();
 };
 Startup startup;
 std::unique_ptr<DownloadService> service;
@@ -289,11 +290,18 @@ View TaskRow(ModelPtr model, Id id) {
 
 [[huxerui::composable]]
 View StatusBar(ModelPtr model) {
+  auto scope = UseTaskScope();
   const auto& c = UseTheme().colors;
   return Row {
     Text("↓  " + bytes(model->rate.Get()) + "/s").With(Foreground(c.primary)),
     Spacer(),
-    Text("Rivulo   /   0.1.0").With(Foreground(c.on_surface_variant)),
+    Text("0.1.0   ·   查看更新 ↗").With(Foreground(c.on_surface_variant), Focusable(true))
+        .OnClick([scope, model] {
+          scope.Launch([model]() -> Task<void> {
+            if (!(co_await RunWorker(startup.openReleases)))
+              model->error = std::string("请访问 github.com/FarnaHerry/rivulo/releases");
+          });
+        }),
   }.With(FontSize(13), CrossAlign(CrossAxisAlignment::Center));
 }
 
@@ -444,8 +452,8 @@ const Application application{
     },
 };
 
-export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads) {
-  startup = {exe, root, downloads};
+export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, bool (*openReleases)()) {
+  startup = {exe, root, downloads, openReleases};
   int code = RunApplication();
   service.reset();
   return code;

@@ -19,6 +19,11 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 - 构建应能在没有相邻仓库的环境中完成。不要把本机绝对路径或 `target/`、`.mcpp/` 里的文件写入项目配置。
 - 首次启用本地依赖时，在 README 写明获取来源和相对路径，并从干净检出验证。构建成功后仍需单独验证受影响的界面或引擎行为。
 
+## 发行验证
+
+- 以 `.github/workflows/desktop.yml` 为准，在各目标系统构建和运行 `scripts/package.py`。从发布目录之外启动程序，检查引擎校验值、版本和窗口生命周期。Windows 静默安装测试仅在 GitHub 托管的临时运行器执行。
+- 发布时核对构建提交、资产清单和 SHA-256。引擎为独立程序，附对应上游源码和许可。Pages 的 DEB 和 RPM 应与 Release 逐字节一致。
+
 ## 引擎集成验证
 
 1. 从仓库根运行 `python scripts/fetch_engine.py`，按 `engines/checksums.sha256` 校验。仅在升级时加 `--update`，核对清单与上游发布产物。

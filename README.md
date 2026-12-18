@@ -6,6 +6,20 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 
 队列的 `add` 命令支持可选的 `options` 对象，例如 `{"split":"4","max-download-limit":"2M","media":"auto"}`。选项会保存到本地数据库，请避免填入长期凭据。
 
+## 安装与更新
+
+从 [GitHub Releases](https://github.com/FarnaHerry/rivulo/releases/latest) 下载对应平台的文件和 `SHA256SUMS`。也可在 [Linux 下载页](https://farnaherry.github.io/rivulo/) 获取 DEB 和 RPM。安装包与压缩包都包含单独运行的 aria2-next，无需安装开发工具。
+
+| 系统 | 发行格式与使用方式 |
+| --- | --- |
+| Windows x86_64 | 运行 Setup.exe 安装到当前用户目录，或完整解压 ZIP 后启动 rivulo.exe |
+| macOS Apple Silicon | 解压 ZIP 后将 Rivulo.app 移入「应用程序」 |
+| Linux x86_64 | 使用本地包管理器安装 DEB 或 RPM，或解压 tar.gz 后运行 Rivulo/rivulo，也可给 AppImage 添加执行权限后运行 |
+
+Linux 以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。压缩包与 AppImage 也需要系统的 GTK 4、libepoxy、libsoup 3 和桌面字体。缺少 FUSE 时可用 `--appimage-extract-and-run`。Windows 未进行发布者签名，macOS 使用临时签名且未公证，系统可能提示或拦截。DEB、RPM 提供单文件下载和校验值。
+
+点击窗口右下角「查看更新」打开最新发行页。退出程序后更新安装包或替换整个应用目录，保留用户状态目录。此版本不在后台下载或安装更新。
+
 ## 桌面与外部入口
 
 支持托盘的平台在最小化时隐藏窗口，点击托盘图标恢复。关闭窗口退出程序。任务完成或失败时显示应用内提示，系统支持且许可时另发本地通知。
@@ -25,7 +39,7 @@ mcpp build
 mcpp run
 ```
 
-准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 WiX 打包插件，避开上游失效的 curl 下载地址。Windows 安装程序计划使用 NSIS。
+准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 WiX 打包插件，避开上游失效的 curl 下载地址。Windows 安装程序使用 NSIS。
 
 脚本按 [校验清单](engines/checksums.sha256) 获取本机版本并校验 SHA-256。初次安装后可离线启动引擎。以下命令可单独验证控制台下载。
 
@@ -47,6 +61,10 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 运行 `python tests/engine_smoke.py` 启动本地 HTTP 服务和真实引擎，检查下载、暂停恢复、取消、移除记录、404 和防覆盖。存在多个构建时，在命令末尾指定可执行文件路径。测试使用临时目录，持续集成覆盖 Windows x86_64、Linux x86_64 和 macOS arm64。
 
 维护者可用 `python scripts/fetch_engine.py --update` 获取最新正式版并更新校验清单。更新后检查清单差异、运行引擎版本命令和集成测试。普通构建不会自动升级引擎。
+
+## 打包
+
+持续集成在干净的三平台运行器上执行 Release 构建、集成测试和 `python scripts/package.py`。打包脚本需要 Python 3.11+，每次使用只含一个目标构建的干净目录。Linux 发行版用 `mcpp build --release --sysroot path:/` 链接系统 GTK。完整依赖和无显示器的启动方式见 [工作流](.github/workflows/desktop.yml)。产物位于 `target/dist/`。
 
 ## 项目结构
 

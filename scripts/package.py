@@ -1,0 +1,219 @@
+"""Stage & test a release outside the checkout. Run on the matching OS in CI."""
+import hashlib
+import os
+from pathlib import Path
+import platform
+import plistlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "mcpp.toml").read_text())["package"]["version"]
+DIST = ROOT / "target/dist"
+WINDOWS = sys.platform == "win32"
+MAC = sys.platform == "darwin"
+SUFFIX = ".exe" if WINDOWS else ""
+ENGINE = "aria2-next" + SUFFIX
+PROGRAM = "rivulo" + SUFFIX
+APP_ID = "io.github.farnaherry.rivulo"
+ARCH = {"AMD64": "x86_64", "arm64": "arm64", "x86_64": "x86_64"}[platform.machine()]
+SYSTEM = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
+NAME = f"Rivulo-{VERSION}-{SYSTEM}-{ARCH}"
+
+
+def run(*args, **kwargs):
+    print("+", *args, flush=True)
+    subprocess.run(args, check=True, **kwargs)
+
+
+def copy(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def stage(folder):
+    exe, = (ROOT / "target").glob(f"*/*/bin/{PROGRAM}")
+    output = exe.parent
+    binary = folder / "Contents/MacOS" if MAC else folder
+    docs = folder / "Contents/Resources" if MAC else folder
+    copy(exe, binary / PROGRAM)
+    copy(ROOT / "engines" / ENGINE, binary / "engines" / ENGINE)
+    if MAC:
+        shutil.copytree(output / "rivulo.app/Contents/Resources/HuxerUI", docs / "HuxerUI")
+    else:
+        shutil.copytree(output / "rivulo.resources", binary / "rivulo.resources")
+    for dll in output.glob("*.dll"):
+        copy(dll, binary / dll.name)
+    for doc in ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md"):
+        copy(ROOT / doc, docs / doc)
+    shutil.copytree(ROOT / "packaging/licenses", docs / "licenses")
+    copy(ROOT / ".deps/HuxerUI/LICENSE", docs / "licenses/HuxerUI.txt")
+    copy(ROOT / "engines/checksums.sha256", docs / "licenses/engine.sha256")
+    return binary
+
+
+def verify(binary, gui=False):
+    exe = binary / PROGRAM
+    print("Checking", exe, flush=True)
+    assert digest(binary / "engines" / ENGINE) == digest(ROOT / "engines" / ENGINE)
+    with tempfile.TemporaryDirectory() as cwd:
+        env = dict(os.environ, RIVULO_STATE_DIR=cwd, RIVULO_UI_SMOKE="1")
+        for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"]:
+            env.pop(key, None)
+        if WINDOWS:
+            env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        version = subprocess.check_output([exe, "engine"], timeout=40, cwd=cwd, env=env)
+        print(version, flush=True)
+        assert b"aria2-next " in version
+        if gui:
+            run(exe, cwd=cwd, env=env, timeout=45)
+
+
+def windows(tmp):
+    folder = tmp / "Rivulo"
+    stage(folder)
+    archive = DIST / (NAME + ".zip")
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for file in folder.rglob("*"):
+            if file.is_file():
+                z.write(file, file.relative_to(tmp))
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(tmp / "zip")
+    verify(tmp / "zip/Rivulo", True)
+
+    installer = DIST / (NAME + "-Setup.exe")
+    nsis = Path(os.environ["ProgramFiles(x86)"]) / "NSIS/makensis.exe"
+    lines = []
+    for file in sorted(folder.rglob("*"), reverse=True):
+        op = "RMDir" if file.is_dir() else "Delete"
+        lines.append(f'{op} "$INSTDIR\\{file.relative_to(folder)}"')
+    template = (ROOT / "packaging/windows.nsi").read_text()
+    script = (template.replace("@VERSION@", VERSION).replace("@SOURCE@", str(folder))
+              .replace("@ICON@", str(ROOT / "assets/rivulo.ico"))
+              .replace("@OUTPUT@", str(installer)).replace("@REMOVE@", "\n".join(lines)))
+    (tmp / "setup.nsi").write_text(script, encoding="utf-8-sig")
+    run(nsis if nsis.exists() else "makensis", "/V2", tmp / "setup.nsi")
+    # Seat integration is exercised only on a disposable GitHub runner.
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        run(installer, "/S", f"/D={tmp / 'installed'}", timeout=90)
+        verify(tmp / "installed")
+
+
+def macos(tmp):
+    app = tmp / "Rivulo.app"
+    binary = stage(app)
+    run("otool", "-L", binary / PROGRAM)
+    icons = tmp / "Rivulo.iconset"
+    icons.mkdir()
+    for n in [16, 32, 128, 256, 512]:
+        for scale in (1, 2):
+            suffix = "@2x" if scale == 2 else ""
+            run("sips", "-Z", str(n * scale), ROOT / "assets/rivulo.png", "--out",
+                icons / f"icon_{n}x{n}{suffix}.png")
+    run("iconutil", "-c", "icns", icons, "-o", app / "Contents/Resources/Rivulo.icns")
+    plist = dict(CFBundleIdentifier=APP_ID, CFBundleName="Rivulo", CFBundleExecutable=PROGRAM,
+                 CFBundlePackageType="APPL", CFBundleIconFile="Rivulo.icns",
+                 CFBundleVersion=VERSION, CFBundleShortVersionString=VERSION,
+                 NSHighResolutionCapable=True, NSPrincipalClass="NSApplication")
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(plist))
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--strict", "--verbose", app)
+    archive = DIST / (NAME + ".zip")
+    run("ditto", "-c", "-k", "--keepParent", app, archive)
+    run("ditto", "-x", "-k", archive, tmp / "zip")
+    verify(tmp / "zip/Rivulo.app/Contents/MacOS", True)
+
+
+def linux(tmp):
+    tree = tmp / "root"
+    binary = stage(tree / "opt/rivulo")
+    exe = binary / PROGRAM
+    run("readelf", "-d", exe)
+    run("ldd", exe)
+    libraries = subprocess.check_output(["ldd", exe], text=True)
+    for line in libraries.splitlines():
+        if " => /" not in line:
+            continue
+        name, path, *_ = line.replace(" => ", " ").split()
+        if path.startswith(("/lib/", "/usr/lib/", "/lib64/")):
+            continue
+        if not name.startswith(("libc++", "libunwind", "libclang_rt", "libatomic")):
+            raise ValueError("Unexpected non-system runtime: " + line)
+        copy(path, binary / "lib" / name)
+    for obj in [exe, *(binary / "lib").glob("*")]:
+        run("patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/lib:$ORIGIN", obj)
+    run("ldd", exe)
+    verify(binary, True)
+    with tarfile.open(DIST / (NAME + ".tar.gz"), "w:gz") as archive:
+        archive.add(binary, arcname="Rivulo")
+    with tarfile.open(DIST / (NAME + ".tar.gz")) as archive:
+        archive.extractall(tmp / "tar", filter="data")
+    verify(tmp / "tar/Rivulo")
+    desktop = ROOT / "packaging/rivulo.desktop"
+    icon = ROOT / "assets/rivulo.png"
+    copy(desktop, tree / "usr/share/applications/rivulo.desktop")
+    copy(icon, tree / "usr/share/icons/hicolor/512x512/apps/rivulo.png")
+    (tree / "usr/bin").mkdir(parents=True)
+    (tree / "usr/bin/rivulo").symlink_to("/opt/rivulo/rivulo")
+
+    spec = (ROOT / "packaging/linux.spec").read_text()
+    (tmp / "rivulo.spec").write_text(spec.replace("@VERSION@", VERSION)
+                                   .replace("@TREE@", str(tree)))
+    run("rpmbuild", "--define", f"_topdir {tmp / 'rpm'}", "-bb", tmp / "rivulo.spec")
+    rpm, = (tmp / "rpm/RPMS").rglob("*.rpm")
+    copy(rpm, DIST / rpm.name)
+    run("rpm", "-qpR", rpm)
+    extract = tmp / "rpm-files"
+    extract.mkdir()
+    run("bash", "-euo", "pipefail", "-c", 'rpm2cpio "$1" | cpio -idm', "extract", rpm, cwd=extract)
+    verify(extract / "opt/rivulo")
+
+    deb = DIST / f"rivulo_{VERSION}_amd64.deb"
+    (tree / "DEBIAN").mkdir()
+    (tree / "DEBIAN/control").write_text(
+        (ROOT / "packaging/control").read_text().replace("@VERSION@", VERSION))
+    run("dpkg-deb", "--root-owner-group", "--build", tree, deb)
+    run("dpkg-deb", "-x", deb, tmp / "deb")
+    verify(tmp / "deb/opt/rivulo")
+
+    app = tmp / "Rivulo.AppDir"
+    shutil.copytree(binary, app / "usr/bin")
+    copy(desktop, app / "rivulo.desktop")
+    copy(icon, app / "rivulo.png")
+    (app / ".DirIcon").symlink_to("rivulo.png")
+    (app / "AppRun").symlink_to("usr/bin/rivulo")
+    tool = tmp / "appimagetool"
+    run("curl", "-fLsS", "--retry", "4", "-o", tool,
+        "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage")
+    if digest(tool) != "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03":
+        raise ValueError("Check appimagetool upstream digest before updating")
+    runtime = tmp / "runtime-x86_64"
+    run("curl", "-fLsS", "--retry", "4", "-o", runtime,
+        "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64")
+    if digest(runtime) != "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46":
+        raise ValueError("Check AppImage runtime digest before updating")
+    tool.chmod(0o755)
+    image = DIST / (NAME + ".AppImage")
+    run(tool, "--appimage-extract-and-run", "--runtime-file", runtime, app, image, cwd=tmp,
+        env=dict(os.environ, ARCH="x86_64"))
+    run(image, "--appimage-extract", cwd=tmp, stdout=subprocess.DEVNULL)
+    verify(tmp / "squashfs-root/usr/bin")
+    run(image, "--appimage-extract-and-run", "engine", cwd=tmp,
+        env=dict(os.environ, RIVULO_STATE_DIR=str(tmp / "state")), timeout=45)
+
+
+if __name__ == "__main__":
+    DIST.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="rivulo-") as work:
+        (windows if WINDOWS else macos if MAC else linux)(Path(work).resolve())
+    for artifact in DIST.iterdir():
+        print(digest(artifact), artifact.name)

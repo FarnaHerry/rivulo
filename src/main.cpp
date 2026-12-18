@@ -4,6 +4,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
@@ -19,6 +21,18 @@ using namespace std::chrono_literals;
 using rivulo::State;
 
 namespace {
+bool openReleases() {
+#ifdef _WIN32
+    auto result = ShellExecuteW(nullptr, L"open", L"https://github.com/FarnaHerry/rivulo/releases/latest",
+                                nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<std::intptr_t>(result) > 32;
+#elif defined(__APPLE__)
+    return std::system("/usr/bin/open https://github.com/FarnaHerry/rivulo/releases/latest") == 0;
+#else
+    return std::system("/usr/bin/xdg-open https://github.com/FarnaHerry/rivulo/releases/latest") == 0;
+#endif
+}
+
 const char* label(State state) {
     switch (state) {
         case State::queued: return "queued";
@@ -191,7 +205,7 @@ int main(int argc, char** argv) try {
 #endif
     const auto exe = enginePath();
     if (argc == 1) {
-        return rivulo::ui::run(exe, stateDirectory(), downloads());
+        return rivulo::ui::run(exe, stateDirectory(), downloads(), openReleases);
     }
     auto arg = [&](int index) {
         auto text = fs::path(argv[index]).u8string();

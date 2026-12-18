@@ -1,0 +1,9 @@
+Package: rivulo
+Version: @VERSION@
+Architecture: amd64
+Maintainer: FarnaHerry <108510510+FarnaHerry@users.noreply.github.com>
+Section: net
+Priority: optional
+Depends: libc6 (>= 2.39), libgtk-4-1 (>= 4.14), libepoxy0, libsoup-3.0-0, libx11-6, libpangoft2-1.0-0, libfontconfig1
+Homepage: https://github.com/FarnaHerry/rivulo
+Description: Desktop download manager with HuxerUI and aria2-next

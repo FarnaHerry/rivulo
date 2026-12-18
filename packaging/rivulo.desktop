@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rivulo
+Comment=Manage downloads
+Comment[zh_CN]=管理下载任务
+Exec=rivulo
+Icon=rivulo
+Terminal=false
+Categories=Network;FileTransfer;

@@ -1,6 +1,7 @@
 # 第三方说明
 
 - 下载接口和进程管理参考并改编自 [TinyNext v0.7.17](https://github.com/FarnaHerry/tinynext/tree/25f37632813439ea442fe9b58e441a7162285828) 的 `src/download_engine.cppm` 和 `src/aria2_engine.cpp`。Copyright (c) 2026 FarnaHerry，完整 MIT 许可见 [LICENSE](LICENSE)。
-- [aria2-next](https://github.com/AnInsomniacy/aria2-next) 是单独运行的外部程序，按上游 [GPL 许可](https://github.com/AnInsomniacy/aria2-next/blob/v3.1.5/COPYING) 提供。仓库仅保存上游发布的 SHA-256 清单。引擎由用户在本机获取，未纳入 Rivulo 的 MIT 许可。
+- [aria2-next](https://github.com/AnInsomniacy/aria2-next) 是单独运行的外部程序，按上游 [GPL 许可](https://github.com/AnInsomniacy/aria2-next/blob/v3.1.5/COPYING) 提供。仓库仅保存上游发布的 SHA-256 清单。源码构建时单独获取，发行包内含上游原版二进制和 GPL 文本。引擎不属于 Rivulo 的 MIT 许可。对应的 [v3.1.5 源码与构建脚本](https://github.com/AnInsomniacy/aria2-next/tree/86d0a1b18eb0637bf299ac45b37952b34ddff038) 也随发行版单独提供。
+- [HuxerUI](https://github.com/FarnaHerry/HuxerUI/tree/f867c9ee0a9ad258d9c58a02c3fadd557a5ac1a2) 使用固定提交，发行包包含该提交根目录的 LICENSE（含 Unicode 声明）。构建副本禁用 WiX 规则。
 - [SQLite](https://sqlite.org/copyright.html) 通过 `compat.sqlite3` 引入。
 - mcpp 依赖包括 [IXWebSocket](https://github.com/machinezone/IXWebSocket/blob/v12.0.1/LICENSE.txt)（BSD-3-Clause，通过 `compat.websocket` 引入）及 [JSON for Modern C++](https://github.com/nlohmann/json)（MIT）。解析版本见 [mcpp.lock](mcpp.lock)。
