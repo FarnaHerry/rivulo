@@ -22,7 +22,7 @@ class Source(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/missing":
+        if self.path == "/missing" or (self.path == "/retry" and not self.server.available.is_set()):
             self.send_error(404)
             return
         match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
@@ -96,6 +96,7 @@ class EngineTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name) / "下载 文件.bin"
         server = ThreadingHTTPServer(("127.0.0.1", 0), Source)
+        self.available = server.available = threading.Event()
         self.requests = server.requests = []
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -212,6 +213,15 @@ class EngineTest(unittest.TestCase):
 
     def test_missing(self):
         self.assertIn("failed ", self.invoke("/missing", ok=False))
+
+    def test_retry_after_error(self):
+        with QueueClient(self.dest.parent / "state") as client:
+            client.send("add", url=self.base + "/retry", path=str(self.dest))
+            client.until(id=1, status="failed")
+            self.available.set()
+            client.send("retry", id=1)
+            client.until(id=1, status="complete")
+        self.verify_file()
 
     def test_existing_file(self):
         self.dest.write_bytes(b"keep")

@@ -6,7 +6,7 @@ Release: 1
 Summary: Desktop download manager built with HuxerUI
 License: MIT AND GPL-2.0-or-later AND BSD-3-Clause
 URL: https://github.com/FarnaHerry/rivulo
-Requires: gtk4 >= 4.14, libepoxy, libsoup3
+Requires: gtk4 >= 4.14, libepoxy, libsoup3, xdg-utils
 AutoProv: no
 
 %description

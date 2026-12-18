@@ -22,7 +22,7 @@ jobs:
       XLINGS_NON_INTERACTIVE: "1"
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: |
             ~/.xlings
@@ -45,7 +45,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libsoup-3.0-dev libepoxy-dev libx11-dev libfontconfig1-dev \
             patchelf rpm rpm2cpio cpio xvfb xauth dbus-x11 xdg-utils desktop-file-utils fonts-noto-cjk
-          mcpp build --release --sysroot path:/
+      - name: Build with system GTK
+        if: runner.os == 'Linux'
+        run: mcpp build --release --sysroot path:/
       - if: runner.os != 'Linux'
         run: mcpp build --release
       - run: python tests/engine_smoke.py

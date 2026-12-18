@@ -70,7 +70,7 @@ def verify(binary, gui=False):
         for key in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"]:
             env.pop(key, None)
         if WINDOWS:
-            env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+            env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
         version = subprocess.check_output([exe, "engine"], timeout=40, cwd=cwd, env=env)
         print(version, flush=True)
         assert b"aria2-next " in version
@@ -138,20 +138,17 @@ def linux(tmp):
     binary = stage(tree / "opt/rivulo")
     exe = binary / PROGRAM
     run("readelf", "-d", exe)
-    run("ldd", exe)
-    libraries = subprocess.check_output(["ldd", exe], text=True)
+    # mcpp adds its compiler runtime directories even when the executable only
+    # needs the system stack. Resolve the transitive GTK dependencies afresh.
+    run("patchelf", "--remove-rpath", exe)
+    run("patchelf", "--set-interpreter", "/lib64/ld-linux-x86-64.so.2", exe)
+    libraries = subprocess.check_output(["ldd", exe], text=True,
+                                        env={"PATH": "/usr/bin:/bin"})
+    print(libraries)
     for line in libraries.splitlines():
-        if " => /" not in line:
-            continue
-        name, path, *_ = line.replace(" => ", " ").split()
-        if path.startswith(("/lib/", "/usr/lib/", "/lib64/")):
-            continue
-        if not name.startswith(("libc++", "libunwind", "libclang_rt", "libatomic")):
+        if "not found" in line or (" => /" in line and
+                not line.split(" => ")[1].startswith(("/lib/", "/usr/lib/", "/lib64/"))):
             raise ValueError("Unexpected non-system runtime: " + line)
-        copy(path, binary / "lib" / name)
-    for obj in [exe, *(binary / "lib").glob("*")]:
-        run("patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/lib:$ORIGIN", obj)
-    run("ldd", exe)
     verify(binary, True)
     with tarfile.open(DIST / (NAME + ".tar.gz"), "w:gz") as archive:
         archive.add(binary, arcname="Rivulo")
