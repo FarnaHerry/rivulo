@@ -18,3 +18,9 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 
 - 当前控制台构建应能在没有相邻仓库的环境中完成。不要把本机绝对路径或 `target/`、`.mcpp/` 里的文件写入项目配置。
 - 首次启用本地依赖时，在 README 写明获取来源和相对路径，并从干净检出验证。构建成功后仍需单独验证受影响的界面或引擎行为。
+
+## 引擎集成验证
+
+1. 从仓库根运行 `python scripts/fetch_engine.py`，按 `engines/checksums.sha256` 校验。仅在升级时加 `--update`，核对清单与上游发布产物。
+2. `mcpp run -- engine` 应显示引擎版本并退出。确认本次子进程已退出，不要结束其他应用的同名进程。
+3. 构建后运行 `python tests/engine_smoke.py`。多个构建共存时显式传入目标可执行文件路径。这个 Python 测试套件独立于 `mcpp test`。

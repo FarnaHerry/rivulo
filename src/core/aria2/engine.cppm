@@ -1,0 +1,108 @@
+export module rivulo.aria2.engine;
+
+import std;
+import nlohmann.json;
+import rivulo.aria2.process;
+import rivulo.aria2.rpc;
+export import rivulo.download_engine;
+
+namespace rivulo::aria2 {
+namespace fs = std::filesystem;
+using Json = nlohmann::json;
+using namespace std::chrono_literals;
+
+std::string randomSecret() {
+    std::random_device rng;
+    std::string secret;
+    for (int i = 0; i < 8; ++i) secret += std::format("{:08x}", rng());
+    return secret;
+}
+
+State parseState(const std::string& value) {
+    if (value == "active") return State::downloading;
+    if (value == "waiting") return State::queued;
+    if (value == "paused") return State::paused;
+    if (value == "complete") return State::complete;
+    if (value == "removed") return State::removed;
+    if (value == "error") return State::failed;
+    throw std::runtime_error("Unknown aria2 status");
+}
+
+std::string utf8(const fs::path& path) {
+    const auto bytes = path.u8string();
+    return {bytes.begin(), bytes.end()};
+}
+
+export class Aria2Engine final : public DownloadEngine {
+    Network network_;
+    int port_ = freePort();
+    std::string secret_ = randomSecret();
+    Process process_;
+    Rpc rpc_;
+    bool stopped_ = false;
+
+public:
+    Aria2Engine(const fs::path& exe, const fs::path& state)
+        : process_(fs::absolute(exe), fs::absolute(state) / "aria2-state", port_, secret_),
+          rpc_(port_, secret_) {
+        auto deadline = std::chrono::steady_clock::now() + 8s;
+        while (!rpc_.ready()) {
+            if (process_.exited()) throw std::runtime_error("aria2-next exited during startup");
+            if (std::chrono::steady_clock::now() > deadline)
+                throw std::runtime_error("aria2-next startup timed out");
+        }
+    }
+
+    std::string version() { return rpc_.call("getVersion").at("version").get<std::string>(); }
+
+    std::string start(std::string url, const fs::path& output) override {
+        if (!url.starts_with("http://") && !url.starts_with("https://"))
+            throw std::invalid_argument("Expected an HTTP(S) URL");
+        if (output.empty()) throw std::invalid_argument("Specify an output file");
+        auto path = fs::absolute(output);
+        if (!path.has_filename() || fs::exists(fs::symlink_status(path)))
+            throw std::invalid_argument("Specify a new output file");
+        fs::create_directories(path.parent_path());
+        Json options = Json::object();
+        options["dir"] = utf8(path.parent_path());
+        options["out"] = utf8(path.filename());
+        options["auto-file-renaming"] = "false";
+        options["allow-overwrite"] = "false";
+        options["continue"] = "false";
+        options["media"] = "file";
+        options["max-tries"] = "2";
+        options["split"] = "4";
+        options["max-connection-per-server"] = "4";
+        options["min-split-size"] = "1M";
+        return rpc_.call("addUri", Json::array({Json::array({url}), options})).get<std::string>();
+    }
+
+    TaskStatus status(const std::string& gid) override {
+        auto data = rpc_.call("tellStatus", Json::array({gid, Json::array({
+            "status", "completedLength", "totalLength", "downloadSpeed", "errorCode"})}));
+        auto number = [&](const char* key) { return std::stoull(data.value(key, "0")); };
+        return {parseState(data.at("status").get<std::string>()), number("completedLength"),
+                number("totalLength"), number("downloadSpeed"), data.value("errorCode", "")};
+    }
+
+    void pause(const std::string& gid) override { rpc_.call("pause", Json::array({gid})); }
+    void resume(const std::string& gid) override { rpc_.call("unpause", Json::array({gid})); }
+    void cancel(const std::string& gid) override { rpc_.call("remove", Json::array({gid})); }
+    void removeResult(const std::string& gid) override {
+        rpc_.call("removeDownloadResult", Json::array({gid}));
+    }
+    void waitForChange(std::chrono::milliseconds timeout) override { rpc_.waitForChange(timeout); }
+
+    void shutdown() override {
+        if (std::exchange(stopped_, true)) return;
+        // The server may close its socket before delivering its last reply.
+        try { rpc_.call("shutdown"); }
+        catch (...) { if (!process_.wait(3s)) throw; }
+        if (!process_.wait(5s)) throw std::runtime_error("aria2-next shutdown timed out");
+    }
+
+    ~Aria2Engine() override {
+        try { shutdown(); } catch (...) {} // Process owns the final termination fallback.
+    }
+};
+}
