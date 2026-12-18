@@ -427,7 +427,7 @@ View RemoveTask(ModelPtr model) {
   const auto path = displayPath(row.path);
   return Column {
     Head(UseString(msg::removeTitle), 19, c.on_surface),
-    Text(path).LineLimit(2).Overflow(TextOverflow::MiddleEllipsis)
+    Text(path).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
         .With(Foreground(c.on_surface_variant), FontSize(14), Tooltip(path)),
     Checkbox(UseString(msg::deleteFiles), model->deleteFiles).With(Enabled(allowed))
         .OnChanged([model](bool value) { model->deleteFiles = value; }),
