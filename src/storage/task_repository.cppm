@@ -40,6 +40,10 @@ export struct Download {
     std::string gid;
     TaskStatus status{};
     Options options;
+    bool torrentResolved = false;
+    bool knownOutput() const {
+        return torrentResolved || (!isTorrent(url) && !url.starts_with("magnet:?"));
+    }
     bool active() const {
         return status.state == State::queued || status.state == State::downloading ||
                status.state == State::paused;
@@ -79,6 +83,7 @@ std::string encode(const Download& task) {
     doc["url"] = task.url;
     const auto path = task.path.u8string();
     doc["path"] = std::string(path.begin(), path.end());
+    if (task.torrentResolved) doc["torrentResolved"] = true;
     doc["gid"] = task.gid;
     doc["state"] = static_cast<int>(task.status.state);
     doc["completed"] = task.status.completed;
@@ -103,7 +108,8 @@ Download decode(std::uint64_t id, const char* payload) {
     return {id, doc.at("url").get<std::string>(), std::u8string(path.begin(), path.end()),
             doc.at("gid").get<std::string>(),
             {static_cast<State>(state), doc.at("completed").get<std::uint64_t>(),
-             doc.at("total").get<std::uint64_t>(), 0, doc.at("error").get<std::string>()}, std::move(options)};
+             doc.at("total").get<std::uint64_t>(), 0, doc.at("error").get<std::string>()}, std::move(options),
+            doc.value("torrentResolved", false)};
 }
 
 export class TaskRepository {

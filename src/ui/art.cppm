@@ -7,7 +7,8 @@ namespace rivulo::ui {
 using namespace huxerui;
 
 export enum class Glyph { all, download, clock, pause, done, failed, settings, sun, moon,
-                          system, add, search, sort, folder, window, link, minus, close, play, retry, count };
+                          system, add, search, sort, folder, window, link, minus, close, play, retry, open, info,
+                          forget, count };
 
 Path circle(float x, float y, float r) {
   return Path::RoundedRect({x - r, y - r, r * 2, r * 2}, CornerRadii{r});
@@ -57,6 +58,13 @@ export const VectorAsset& symbol(Glyph glyph) {
     stroke(Path{}.MoveTo({3, 5}).LineTo({3, 10}).LineTo({8, 10}).MoveTo({3, 10})
                  .CubicTo({5, 2}, {15, 1}, {19, 7}).CubicTo({24, 15}, {16, 24}, {8, 20})
                  .QuadraticTo({5, 19}, {3.5F, 15})),
+    stroke(Path{}.MoveTo({10, 5}).LineTo({4, 5}).LineTo({4, 20}).LineTo({19, 20}).LineTo({19, 14})
+                 .MoveTo({13, 4}).LineTo({20, 4}).LineTo({20, 11}).MoveTo({20, 4}).LineTo({10, 14})),
+    stroke(circle(12, 12, 9).MoveTo({12, 7}).LineTo({12, 7.3F}).MoveTo({11, 11}).LineTo({12, 11})
+                 .LineTo({12, 17}).MoveTo({10, 17}).LineTo({14, 17})),
+    stroke(Path{}.MoveTo({3, 5}).LineTo({20, 5}).MoveTo({3, 12}).LineTo({10, 12})
+                 .MoveTo({3, 19}).LineTo({9, 19}).MoveTo({14, 13}).LineTo({21, 20})
+                 .MoveTo({21, 13}).LineTo({14, 20})),
   };
   static_assert(assets.size() == static_cast<std::size_t>(Glyph::count));
   return assets.at(static_cast<std::size_t>(glyph));

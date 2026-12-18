@@ -114,6 +114,7 @@ struct Model {
 
   void begin(std::string link = {}) {
     if (adding.Get() || !loaded.Get()) return;
+    details = 0;
     error = std::string{};
     reviewing = std::move(link);
     draft = Draft{};
@@ -132,6 +133,7 @@ struct Model {
   };
   std::map<Id, Summary, std::greater<>> summaries;
   huxerui::State<bool> adding{false};
+  huxerui::State<Id> details{0};
   huxerui::State<std::string> error{std::string{}};
   huxerui::State<TextEditingValue> folder{TextEditingValue::FromText(displayPath(startup.downloads))};
   std::vector<FileReference> grants;
@@ -184,12 +186,6 @@ Indication feedback(Color color) {
   press.alpha = 0.16F;
   return Indication{.focus = IndicationLayer{.border = Border{color, 1.5F}},
                     .hover = IndicationLayer{.fill = hover}, .press = IndicationLayer{.fill = press}};
-}
-
-View ActionButton(Id id, Action action, std::string label, Color color) {
-  return Text(label).With(Padding(8), Foreground(color), FontSize(13), Focusable(true), CornerRadius(8), feedback(color),
-                          Semantics{.role = SemanticRole::Button, .label = label})
-      .OnClick([id, action] { service->command(id, action); });
 }
 
 View OptionField(huxerui::State<Fields> fields, std::string key, std::string label) {
@@ -356,6 +352,112 @@ View NewTask(ModelPtr model) {
          Spacing(14), Padding(22), CornerRadius(16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+std::string UseTaskState(Status status) {
+  if (status == Status::failed) return UseString(msg::failed);
+  if (status == Status::removed) return UseString(msg::cancelled);
+  return UseString(std::array{msg::all, msg::downloading, msg::waiting, msg::paused,
+                              msg::finished, msg::other}[group(status)]);
+}
+
+std::string displaySource(const std::string& url) {
+  if (isTorrent(url)) return url;
+  if (url.starts_with("magnet:?")) return "Magnet";
+  if (url.starts_with("ed2k:")) return "ED2K";
+  auto source = url.substr(0, url.find_first_of("?#"));
+  auto scheme = source.find("://");
+  if (scheme != std::string::npos) {
+    auto start = scheme + 3;
+    auto at = source.rfind('@', source.find('/', start));
+    if (at != std::string::npos && at >= start) source.erase(start, at - start + 1);
+  }
+  return source;
+}
+
+[[huxerui::composable]]
+View TaskDetails(ModelPtr model) {
+  auto id = model->details.Get();
+  if (!model->rows.contains(id)) return View{};
+  const auto& row = model->rows.at(id).Get();
+  const auto& s = row.status;
+  const auto& c = UseTheme().colors;
+  auto field = [&](std::string label, std::string value) {
+    return Row {
+      Text(label).With(Frame{.width = 98}, FontSize(13), Foreground(c.on_surface_variant)),
+      Text(value).With(Grow(), FontSize(14), Foreground(c.on_surface)),
+    }.With(Spacing(12));
+  };
+  return Column {
+    Row {
+      Head(UseString(msg::taskDetails) + "  #" + std::to_string(id), 20, c.on_surface),
+      Spacer(),
+      IconButton(symbol(Glyph::close), UseString(msg::close)).OnClick([model] { model->details = 0; }),
+    }.With(CrossAlign(CrossAxisAlignment::Center)),
+    ScrollView {
+      Column {
+        field(UseString(msg::filename), filename(row)),
+        field(UseString(msg::taskStatus), UseTaskState(s.state) + (s.phase.empty() ? "" : " · " + s.phase)),
+        field(UseString(msg::taskProgress), bytes(s.completed) + " / " + (s.total ? bytes(s.total) : "—")),
+        field(UseString(msg::taskSpeed), bytes(s.speed) + "/s"),
+        field(UseString(msg::taskPath), displayPath(row.knownOutput() ? row.path : row.path.parent_path())),
+        field(UseString(msg::taskSource), displaySource(row.url)),
+        row.gid.empty() ? View{} : View(field("GID", row.gid)),
+        s.state == Status::failed && !s.errorCode.empty() ? View(field(UseString(msg::taskError), s.errorCode)) : View{},
+      }.With(Padding(railGutter), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
+    }.With(UseScrollRail(), Grow()),
+  }.With(Frame{.width = 548, .height = 382}, Spacing(18), Padding(22), CornerRadius(16),
+         Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
+View RowActions(ModelPtr model, Id id) {
+  if (!model->rows.contains(id)) return View{};
+  const auto& row = model->rows.at(id).Get();
+  auto scope = UseTaskScope();
+  auto clipboard = UseApplication().Clipboard();
+  auto show = [scope, model, path = row.path, known = row.knownOutput()](bool reveal, std::string error) {
+    scope.Launch([model, path, known, reveal, error]() -> Task<void> {
+      auto ok = co_await RunWorker([path, known, reveal] { return desktop::showDownload(path, reveal, known); });
+      if (!ok && model->toast) model->toast(error);
+    });
+  };
+  auto button = [](Glyph glyph, std::string label, bool enabled = true) {
+    return IconButton(symbol(glyph), label).With(Enabled(enabled), Tooltip(label));
+  };
+  auto fileError = UseString(msg::fileError), folderError = UseString(msg::folderError);
+  auto copied = UseString(msg::copied), copyFailed = UseString(msg::copyFailed);
+  auto command = [id, button](Action action, Glyph glyph, std::string label) -> View {
+    return button(glyph, std::move(label)).OnClick([id, action] { service->command(id, action); });
+  };
+  auto primary = [&]() -> View {
+    switch (row.status.state) {
+      case Status::complete:
+        return button(Glyph::open, UseString(msg::openDownload), row.knownOutput())
+            .OnClick([show, fileError] { show(false, fileError); });
+      case Status::paused:
+        return command(Action::resume, Glyph::play, UseString(msg::resume));
+      case Status::failed:
+      case Status::removed:
+        return command(Action::retry, Glyph::retry, UseString(msg::retry));
+      default:
+        return command(Action::pause, Glyph::pause, UseString(msg::pause));
+    }
+  };
+  return Row {
+    primary(),
+    button(Glyph::folder, UseString(msg::revealDownload)).OnClick([show, folderError] { show(true, folderError); }),
+    button(Glyph::link, UseString(isTorrent(row.url) ? msg::copyTorrent : msg::copyLink), !row.url.empty())
+        .OnClick([model, clipboard, id, copied, copyFailed] {
+          if (!model->rows.contains(id)) return;
+          const auto& url = model->rows.at(id)->url;
+          bool ok = !url.contains('\0') && clipboard->WriteText(url);
+          if (model->toast) model->toast(ok ? copied : copyFailed);
+        }),
+    button(Glyph::info, UseString(msg::taskDetails)).OnClick([model, id] { model->details = id; }),
+    row.active() ? command(Action::cancel, Glyph::close, UseString(msg::cancelDownload))
+                 : command(Action::forget, Glyph::forget, UseString(msg::forget)),
+  }.With(CrossAlign(CrossAxisAlignment::Center));
+}
+
 [[huxerui::composable]]
 View TaskRow(ModelPtr model, Id id) {
   if (!model->rows.contains(id)) return View{};
@@ -370,10 +472,8 @@ View TaskRow(ModelPtr model, Id id) {
   if (s.state == Status::removed || s.state == Status::queued) accent = c.on_surface_variant;
   auto tint = accent;
   tint.alpha = 0.11F;
-  auto desc = UseString(std::array{msg::all, msg::downloading, msg::waiting, msg::paused,
-                                   msg::finished, msg::other}[group(s.state)]);
+  auto desc = UseTaskState(s.state);
   if (s.state == Status::failed) desc = s.errorCode.empty() ? UseString(msg::failedNotice) : UseString(msg::failed) + std::string(" · ") + s.errorCode;
-  if (s.state == Status::removed) desc = UseString(msg::cancelled);
   if (s.state == Status::downloading) desc += "   " + bytes(s.speed) + "/s";
   if (!s.phase.empty()) desc += "  " + s.phase;
   auto size = s.total ? bytes(s.completed) + "  /  " + bytes(s.total) : bytes(s.completed);
@@ -381,7 +481,6 @@ View TaskRow(ModelPtr model, Id id) {
     auto remaining = (s.total - s.completed) / s.speed;
     size += std::format("    {} {}:{:02}", UseString(msg::remaining), remaining / 60, remaining % 60);
   }
-  const auto directory = displayPath(row.path.parent_path());
   auto suffix = row.path.extension().u8string();
   std::string ext(suffix.begin(), suffix.end());
   ext = ext.size() > 1 && ext.size() <= 5 && std::ranges::all_of(ext, [](unsigned char ch) {
@@ -406,23 +505,11 @@ View TaskRow(ModelPtr model, Id id) {
           .height = 5, .track_color = c.outline, .indicator_color = accent, .corner_radius = 2.5F}),
           ProgressBar(ratio)),
       Row {
+        Text(s.total || ratio > 0 ? std::format("{:.0f}%", ratio * 100) : "—").With(Foreground(accent)),
         Text(size).LineLimit(1).Overflow(TextOverflow::Ellipsis).With(Grow(), Tooltip(size)),
-        Text(s.total || ratio > 0 ? std::format("{:.0f}%", ratio * 100) : "—"),
-      }.With(Foreground(c.on_surface_variant), FontSize(12)),
-      Row {
-        mark(Glyph::folder, c.on_surface_variant, 15),
-        Text(directory).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
-            .With(FontSize(12), Foreground(c.on_surface_variant), Grow(), Tooltip(directory)),
-      }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Center)),
+        RowActions(model, id),
+      }.With(Foreground(c.on_surface_variant), FontSize(12), Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
     }.With(Spacing(8), Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
-    Column {}.With(Frame{1, 50}, Background(c.outline)),
-    Column {
-      row.active() ? (s.state == Status::paused ? ActionButton(id, Action::resume, UseString(msg::resume), c.primary)
-                                                : ActionButton(id, Action::pause, UseString(msg::pause), c.primary))
-                   : (s.state == Status::complete ? View{} : ActionButton(id, Action::retry, UseString(msg::retry), c.primary)),
-      row.active() ? ActionButton(id, Action::cancel, UseString(msg::cancel), c.error)
-                   : ActionButton(id, Action::forget, UseString(msg::forget), c.on_surface_variant),
-    }.With(Frame{.width = 72}, CrossAlign(CrossAxisAlignment::Center)),
   }.With(Padding(16), Spacing(12), Background(c.surface), CornerRadius(14), CrossAlign(CrossAxisAlignment::Center));
 }
 
@@ -1022,11 +1109,14 @@ View Desktop(ModelPtr model) {
     }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
   }.With(Background(c.background), CrossAlign(CrossAxisAlignment::Stretch),
          Dialog {
-           .visible = adding,
-           .content = [model] { return NewTask(model); },
+           .visible = adding || model->details.Get() != 0,
+           .content = [model] { return model->adding.Get() ? NewTask(model) : TaskDetails(model); },
            .dismiss_on_outside_press = true,
            .dismiss_on_cancel = true,
-           .on_dismiss_request = [model] { model->leaveForm(); },
+           .on_dismiss_request = [model] {
+             if (model->adding.Get()) model->leaveForm();
+             else model->details = 0;
+           },
          });
 }
 
@@ -1089,6 +1179,7 @@ const Application application{
                     target->loaded = true;
                   } else if (change.task) target->update(std::move(*change.task));
                   else if (change.forgotten) {
+                    if (target->details.Get() == change.forgotten) target->details = 0;
                     target->rows.erase(change.forgotten);
                     target->summaries.erase(change.forgotten);
                     ++target->revision;

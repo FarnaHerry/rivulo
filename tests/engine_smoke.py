@@ -1,5 +1,6 @@
 """Integration probe for a built Rivulo and its pinned engine. No external HTTP."""
 import base64
+from contextlib import closing
 import hashlib
 import json
 import queue
@@ -324,6 +325,10 @@ class EngineTest(unittest.TestCase):
             client.send("add", url=str(torrent), path=str(self.dest), options={"seed-time": "0"})
             client.until(id=1, status="complete")
         self.assertEqual(self.dest.with_name("seed.bin").read_bytes(), DATA)
+        with closing(sqlite3.connect(self.dest.parent / "state" / "rivulo.db")) as db:
+            saved = json.loads(db.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])
+            self.assertTrue(saved["torrentResolved"])
+            self.assertEqual(Path(saved["path"]), self.dest.with_name("seed.bin"))
 
 
 if __name__ == "__main__":

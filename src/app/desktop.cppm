@@ -4,6 +4,8 @@ module;
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#pragma comment(lib, "ole32.lib")
 #include <cstdlib>
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -113,6 +115,36 @@ bool start(std::vector<std::string> args) {
     return true;
 }
 #endif
+
+// Only local paths supplied by the download service reach this worker.
+export bool showDownload(const fs::path& path, bool reveal, bool known) {
+    if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) return false;
+    std::error_code ec;
+    const auto type = known ? fs::symlink_status(path, ec) : fs::file_status{};
+    const bool exists = fs::is_regular_file(type) || fs::is_directory(type);
+    if (!reveal && !exists) return false;
+    const auto target = reveal ? path.parent_path() : path;
+    if (reveal && !fs::is_directory(target, ec)) return false;
+#ifdef _WIN32
+    const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool shown = false;
+    if (reveal && exists) {
+        PIDLIST_ABSOLUTE item = nullptr;
+        if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr))) {
+            shown = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
+            CoTaskMemFree(item);
+        }
+    }
+    if (!shown) shown = open(target);
+    if (SUCCEEDED(com)) CoUninitialize();
+    return shown;
+#elif defined(__APPLE__)
+    if (reveal && exists) return start({"/usr/bin/open", "-R", path.string()});
+    return start({"/usr/bin/open", target.string()});
+#else
+    return start({"xdg-open", target.string()});
+#endif
+}
 
 export constexpr std::array projects{"FarnaHerry/rivulo", "AnInsomniacy/aria2-next",
                                      "mcpp-community/mcpp", "FarnaHerry/HuxerUI"};

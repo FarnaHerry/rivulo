@@ -146,6 +146,17 @@ export class DownloadService {
                 sink_({.error = ex.what()});
                 continue;
             }
+            if (task.status.state == State::complete && !task.knownOutput()) {
+                try {
+                    auto path = engine_->torrentOutput(task.gid, task.path.parent_path());
+                    if (!path.empty()) {
+                        task.path = std::move(path);
+                        task.torrentResolved = true;
+                    }
+                } catch (const std::exception&) {
+                    // The engine may already have evicted the result. Keep the directory accessible.
+                }
+            }
             publish(task, previous != task.status.state);
         }
     }
