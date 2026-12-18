@@ -5,6 +5,12 @@
 # file must not change depending on which command ran last.
 version = 2
 
+[package."compat.sqlite3"]
+namespace = "compat"
+version = "3.45.3"
+source  = "index+compat@3.45.3"
+hash    = "fnv1a:7691620f57f8d66b"
+
 [package."compat.websocket"]
 namespace = "compat"
 version = "12.0.1"

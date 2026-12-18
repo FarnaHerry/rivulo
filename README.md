@@ -25,6 +25,8 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 
 从仓库根运行 `mcpp run -- queue`。每行输入一个 JSON 命令，标准输出逐行返回有变化的任务。添加任务用 `{"op":"add","url":"https://example.org/","path":"target/page.html"}`。按返回的 ID 执行 `{"op":"pause","id":1}`，也可用 `resume`、`cancel`、`retry`。用 `forget` 移除已停止的记录，保留文件。输入 `{"op":"quit"}` 退出。
 
+队列将任务 ID、原始地址、目标路径和状态写入状态目录中的 `rivulo.db`，该文件可能含有私人下载链接。引擎在同目录的 `aria2-state/` 管理分片。重启队列时恢复未完成任务，保留已暂停任务和历史记录。单文件 `download` 不写队列数据库。
+
 ## 验证与更新
 
 运行 `python tests/engine_smoke.py` 启动本地 HTTP 服务和真实引擎，检查下载、暂停恢复、取消、移除记录、404 和防覆盖。存在多个构建时，在命令末尾指定可执行文件路径。测试使用临时目录，当前已在 Windows x86_64 上验证。
@@ -37,6 +39,7 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 | --- | --- |
 | `src/main.cpp` | 控制台入口与单任务验证流程 |
 | `src/app/` | 后台任务管理和变化通知 |
+| `src/storage/` | SQLite 任务记录与稳定 ID |
 | `src/ui/` | 预留给全新 HuxerUI（HUI）界面 |
 | `src/core/` | 下载接口、aria2-next 子进程与 WebSocket JSON-RPC |
 | `engines/` | 上游校验清单，二进制文件仅保存在本地 |

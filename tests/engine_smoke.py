@@ -38,6 +38,7 @@ class Source(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("ETag", '"rivulo-1"')
         self.end_headers()
+        self.server.requests.append((start, end))
         try:
             for pos in range(start, end + 1, 32768):
                 self.wfile.write(DATA[pos:min(pos + 32768, end + 1)])
@@ -93,6 +94,7 @@ class EngineTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name) / "下载 文件.bin"
         server = ThreadingHTTPServer(("127.0.0.1", 0), Source)
+        self.requests = server.requests = []
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -139,6 +141,31 @@ class EngineTest(unittest.TestCase):
     def test_pause_resume(self):
         output = self.invoke("/slow", "pause")
         self.assertRegex(output, r"(?s)downloading [1-9]\d*/.*paused .*complete ")
+        self.verify_file()
+
+    def test_restart_and_history(self):
+        state = self.dest.parent / "state"
+        with QueueClient(state) as client:
+            client.send("add", url=self.base + "/slow", path=str(self.dest))
+            while client.until(id=1, status="downloading")["completed"] < 1048576:
+                pass
+            client.send("pause", id=1)
+            paused = client.until(id=1, status="paused")
+        with QueueClient(state) as client:
+            restored = client.until(id=1, status="paused")
+            self.assertEqual(restored["completed"], paused["completed"])
+            self.requests.clear()
+            client.send("resume", id=1)
+            client.until(id=1, status="complete")
+            self.assertTrue(any(start > 0 for start, _ in self.requests), self.requests)
+        with QueueClient(state) as client:
+            client.until(id=1, status="complete")
+            client.send("forget", id=1)
+            client.until(forgotten=1)
+        with QueueClient(state) as client:
+            client.send("add", url=self.base + "/file", path=str(self.dest.with_suffix(".other")))
+            self.assertEqual(client.until()["id"], 2)
+            client.until(id=2, status="complete")
         self.verify_file()
 
     def test_cancel(self):

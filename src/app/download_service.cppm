@@ -2,22 +2,11 @@ export module rivulo.download_service;
 
 import std;
 export import rivulo.aria2.engine;
+export import rivulo.task_repository;
 
 namespace rivulo {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
-
-export struct Download {
-    std::uint64_t id;
-    std::string url;
-    fs::path path;
-    std::string gid;
-    TaskStatus status{};
-    bool active() const {
-        return status.state == State::queued || status.state == State::downloading ||
-               status.state == State::paused;
-    }
-};
 
 export enum class Action { pause, resume, cancel, retry, forget };
 
@@ -33,7 +22,8 @@ export class DownloadService {
     fs::path exe_, root_;
     std::function<void(Change)> sink_;
     std::map<std::uint64_t, Download> tasks_;
-    std::uint64_t nextId_ = 1;
+    std::unique_ptr<TaskRepository> store_;
+    std::set<std::uint64_t> dormant_;
     std::unique_ptr<aria2::Aria2Engine> engine_;
     std::mutex mutex_;
     std::condition_variable_any cv_;
@@ -53,7 +43,10 @@ export class DownloadService {
         return *engine_;
     }
 
-    void publish(const Download& task) { sink_({task}); }
+    void publish(const Download& task, bool persist = true) {
+        if (persist) store_->save(task);
+        sink_({task});
+    }
 
     void launch(Download& task) {
         try {
@@ -68,6 +61,17 @@ export class DownloadService {
     }
 
     void control(Download& task, Action action) {
+        if (dormant_.contains(task.id)) {
+            if (action == Action::resume) {
+                dormant_.erase(task.id);
+                launch(task);
+            } else if (action == Action::cancel) {
+                dormant_.erase(task.id);
+                task.status.state = State::removed;
+                publish(task);
+            } else throw std::runtime_error("Task is paused");
+            return;
+        }
         switch (action) {
         case Action::pause: engine().pause(task.gid); break;
         case Action::resume: engine().resume(task.gid); break;
@@ -83,6 +87,7 @@ export class DownloadService {
         case Action::forget: {
             if (task.active()) throw std::runtime_error("Cancel before removing a task");
             auto id = task.id;
+            store_->erase(id);
             tasks_.erase(id);
             sink_({.forgotten = id});
             break;
@@ -92,7 +97,8 @@ export class DownloadService {
 
     void refresh() {
         for (auto& [id, task] : tasks_) {
-            if (!task.active()) continue;
+            if (!task.active() || dormant_.contains(id)) continue;
+            auto previous = task.status.state;
             try {
                 auto status = engine().status(task.gid);
                 if (task.status == status) continue;
@@ -101,7 +107,7 @@ export class DownloadService {
                 if (engine_ && !engine_->alive()) {
                     engine_.reset();
                     for (auto& [key, row] : tasks_) {
-                        if (!row.active()) continue;
+                        if (!row.active() || dormant_.contains(key)) continue;
                         row.status.state = State::failed;
                         row.status.speed = 0;
                         row.status.errorCode = "Engine exited";
@@ -112,13 +118,25 @@ export class DownloadService {
                 sink_({.error = ex.what()});
                 continue;
             }
-            publish(task);
+            publish(task, previous != task.status.state);
         }
     }
 
-    void run(std::stop_token stop) {
-        while (!stop.stop_requested()) {
-            bool busy = std::ranges::any_of(tasks_, [](const auto& p) { return p.second.active(); });
+    void run(std::stop_token stop) try {
+        store_ = std::make_unique<TaskRepository>(root_);
+        tasks_ = store_->load();
+        for (auto& [id, row] : tasks_) {
+            if (row.status.state == State::paused) dormant_.insert(id);
+            else if (row.active()) {
+                launch(row);
+                continue;
+            }
+            publish(row, false);
+        }
+        for (;;) {
+            bool busy = std::ranges::any_of(tasks_, [&](const auto& p) {
+                return p.second.active() && !dormant_.contains(p.first);
+            });
             std::deque<std::function<void()>> commands;
             {
                 std::unique_lock lock(mutex_);
@@ -132,8 +150,13 @@ export class DownloadService {
                 catch (const std::exception& ex) { sink_({.error = ex.what()}); }
             }
             refresh();
+            if (stop.stop_requested()) break;
         }
+        for (const auto& [id, row] : tasks_) if (row.active()) store_->save(row);
         engine_.reset();
+    } catch (const std::exception& ex) {
+        engine_.reset();
+        sink_({.error = ex.what()});
     }
 
 public:
@@ -147,9 +170,9 @@ public:
             for (const auto& [id, row] : tasks_)
                 if (row.active() && row.path == dest)
                     throw std::runtime_error("Destination is already in use");
-            auto id = nextId_++;
-            auto& row = tasks_.emplace(id, Download{id, url, dest}).first->second;
-            launch(row);
+            Download row{0, url, dest};
+            row.id = store_->insert(row);
+            launch(tasks_.emplace(row.id, std::move(row)).first->second);
         });
     }
 

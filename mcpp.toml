@@ -14,6 +14,7 @@ ldflags = ["-lws2_32"]
 
 [dependencies.compat]
 websocket = "12.0.1"
+sqlite3 = "3.45.3"
 
 [dependencies.nlohmann]
 json = "3.12.0"
