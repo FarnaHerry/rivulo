@@ -77,6 +77,8 @@ int queue(const fs::path& exe, const fs::path& root) {
             } else if (op == "pause_all") service.batch(rivulo::Action::pause);
             else if (op == "resume_all") service.batch(rivulo::Action::resume);
             else if (op == "retry_failed") service.batch(rivulo::Action::retry);
+            else if (op == "forget" && request.value("deleteFiles", false))
+                service.command(request.at("id").get<std::uint64_t>(), Action::forgetFiles);
             else service.command(request.at("id").get<std::uint64_t>(), actions.at(op));
         } catch (const std::exception&) {
             Json error = Json::object();

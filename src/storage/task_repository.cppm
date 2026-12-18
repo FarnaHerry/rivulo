@@ -33,6 +33,12 @@ export struct Preferences {
     bool operator==(const Preferences&) const = default;
 };
 
+export struct OutputFile {
+    fs::path relative;
+    std::uintmax_t size;
+    std::optional<std::int64_t> modified;
+};
+
 export struct Download {
     std::uint64_t id;
     std::string url;
@@ -41,6 +47,7 @@ export struct Download {
     TaskStatus status{};
     Options options;
     bool torrentResolved = false;
+    std::vector<OutputFile> files;
     bool knownOutput() const {
         return torrentResolved || (!isTorrent(url) && !url.starts_with("magnet:?"));
     }
@@ -84,6 +91,15 @@ std::string encode(const Download& task) {
     const auto path = task.path.u8string();
     doc["path"] = std::string(path.begin(), path.end());
     if (task.torrentResolved) doc["torrentResolved"] = true;
+    doc["files"] = Json::array();
+    for (const auto& file : task.files) {
+        auto name = file.relative.generic_u8string();
+        auto entry = Json::object();
+        entry["name"] = std::string(name.begin(), name.end());
+        entry["size"] = file.size;
+        if (file.modified) entry["modified"] = *file.modified;
+        doc["files"].push_back(std::move(entry));
+    }
     doc["gid"] = task.gid;
     doc["state"] = static_cast<int>(task.status.state);
     doc["completed"] = task.status.completed;
@@ -105,11 +121,23 @@ Download decode(std::uint64_t id, const char* payload) {
         for (const auto& item : doc.at("options").items())
             options.emplace(item.key(), item.value().get<std::string>());
     }
-    return {id, doc.at("url").get<std::string>(), std::u8string(path.begin(), path.end()),
+    Download row{id, doc.at("url").get<std::string>(), std::u8string(path.begin(), path.end()),
             doc.at("gid").get<std::string>(),
             {static_cast<State>(state), doc.at("completed").get<std::uint64_t>(),
              doc.at("total").get<std::uint64_t>(), 0, doc.at("error").get<std::string>()}, std::move(options),
             doc.value("torrentResolved", false)};
+    if (doc.contains("files")) {
+        for (const auto& entry : doc.at("files")) {
+            auto name = entry.at("name").get<std::string>();
+            OutputFile file{std::u8string(name.begin(), name.end()), entry.at("size").get<std::uintmax_t>()};
+            if (entry.contains("modified")) file.modified = entry.at("modified").get<std::int64_t>();
+            row.files.push_back(std::move(file));
+        }
+    } else if (row.status.state == State::complete && row.knownOutput()) {
+        // Older records have no file timestamp or multi-file manifest.
+        row.files.push_back({row.path.filename(), row.status.total});
+    }
+    return row;
 }
 
 export class TaskRepository {

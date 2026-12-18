@@ -259,6 +259,53 @@ class EngineTest(unittest.TestCase):
         self.invoke("/file", "remove")
         self.verify_file()
 
+    def test_forget_with_files(self):
+        state = self.dest.parent / "state"
+        with QueueClient(state) as client:
+            client.send("add", url=self.base + "/file", path=str(self.dest))
+            client.until(id=1, status="complete")
+        with QueueClient(state) as client:
+            client.until(id=1, status="complete")
+            client.send("forget", id=1, deleteFiles=True)
+            client.until(forgotten=1)
+        self.assertFalse(self.dest.exists())
+
+    def test_forget_protects_replaced_file(self):
+        with QueueClient(self.dest.parent / "state") as client:
+            client.send("add", url=self.base + "/file", path=str(self.dest))
+            client.until(id=1, status="complete")
+            self.dest.write_bytes(b"replacement")
+            client.send("forget", id=1, deleteFiles=True)
+            with self.assertRaisesRegex(AssertionError, "Cannot verify"):
+                client.until(forgotten=1)
+            client.send("forget", id=1)
+            client.until(forgotten=1)
+        self.assertEqual(self.dest.read_bytes(), b"replacement")
+
+    def test_forget_only_listed_files(self):
+        state = self.dest.parent / "state"
+        with QueueClient(state) as client:
+            client.send("add", url=self.base + "/file", path=str(self.dest))
+            client.until(id=1, status="complete")
+        folder = self.dest.parent / "bundle"
+        folder.mkdir()
+        payload = folder / "first.bin"
+        self.dest.rename(payload)
+        extra = folder / "other.txt"
+        extra.write_bytes(b"unrelated")
+        with closing(sqlite3.connect(state / "rivulo.db")) as db:
+            row = json.loads(db.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])
+            row.update(path=str(folder), url="magnet:?xt=test", torrentResolved=True)
+            row["files"][0]["name"] = "bundle/first.bin"
+            db.execute("UPDATE tasks SET payload=? WHERE id=1", (json.dumps(row),))
+            db.commit()
+        with QueueClient(state) as client:
+            client.until(id=1, status="complete")
+            client.send("forget", id=1, deleteFiles=True)
+            client.until(forgotten=1)
+        self.assertFalse(payload.exists())
+        self.assertEqual(extra.read_bytes(), b"unrelated")
+
     def test_missing(self):
         self.assertIn("failed ", self.invoke("/missing", ok=False))
 
@@ -329,6 +376,12 @@ class EngineTest(unittest.TestCase):
             saved = json.loads(db.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])
             self.assertTrue(saved["torrentResolved"])
             self.assertEqual(Path(saved["path"]), self.dest.with_name("seed.bin"))
+        with QueueClient(self.dest.parent / "state") as client:
+            client.until(id=1, status="complete")
+            client.send("forget", id=1, deleteFiles=True)
+            client.until(forgotten=1)
+        self.assertTrue(torrent.exists())
+        self.assertFalse(self.dest.with_name("seed.bin").exists())
 
 
 if __name__ == "__main__":

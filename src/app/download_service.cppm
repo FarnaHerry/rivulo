@@ -9,7 +9,7 @@ namespace rivulo {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
-export enum class Action { pause, resume, cancel, retry, forget };
+export enum class Action { pause, resume, cancel, retry, forget, forgetFiles };
 
 export bool acceptsBatch(Action action, State state) {
     switch (action) {
@@ -28,6 +28,7 @@ export struct Change {
     std::optional<Preferences> preferences;
     bool saveFailed = false;
     bool activate = false;
+    bool removalFailed = false;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -77,6 +78,7 @@ export class DownloadService {
     }
 
     void launch(Download& task) {
+        task.files.clear();
         try {
             task.gid = engine().start(task.url, task.path, task.gid, task.options);
             task.status = {};
@@ -88,6 +90,67 @@ export class DownloadService {
         publish(task);
     }
 
+    static std::int64_t modified(const fs::path& file) {
+        return static_cast<std::int64_t>(fs::last_write_time(file).time_since_epoch().count());
+    }
+
+    // Snapshot only files the engine actually produced, never a directory listing.
+    void rememberFiles(Download& task) {
+        task.files.clear();
+        if (task.gid.empty()) return;
+        try {
+            auto base = task.path.parent_path();
+            std::vector<fs::path> names;
+            if (!task.knownOutput()) {
+                if (!engine_ || task.status.state != State::complete) return;
+                names = engine_->torrentFiles(task.gid, base);
+                if (names.empty()) return;
+                task.path = base / *names.front().begin();
+                task.torrentResolved = true;
+            } else {
+                names.push_back(task.path.filename());
+            }
+            for (const auto& name : names) {
+                auto file = base / name;
+                if (!fs::is_regular_file(fs::symlink_status(file))) continue;
+                task.files.push_back({name, fs::file_size(file), modified(file)});
+            }
+        } catch (const std::exception&) {
+            // Missing metadata must not turn a finished download into a failed one.
+            task.files.clear();
+        }
+    }
+
+    void deleteFiles(const Download& task) {
+        auto refuse = [] { throw std::runtime_error("Cannot verify downloaded file"); };
+        if (task.files.empty() || !task.knownOutput() || !task.path.is_absolute()) refuse();
+        const auto base = task.path.parent_path();
+        std::vector<fs::path> targets;
+        for (const auto& entry : task.files) {
+            const auto& name = entry.relative;
+            if (name.empty() || name.has_root_path() || *name.begin() != task.path.filename() ||
+                name.native().contains(fs::path::value_type{})) refuse();
+            auto file = base;
+            for (const auto& part : name) {
+                if (part == ".." || part == "." || part.empty() || part.has_root_path()) refuse();
+                file /= part;
+                if (fs::is_symlink(fs::symlink_status(file))) refuse();
+            }
+            if (!fs::exists(file)) continue;
+            if (!fs::is_regular_file(file) || fs::file_size(file) != entry.size ||
+                (entry.modified && modified(file) != *entry.modified) ||
+                fs::canonical(file) != fs::canonical(base) / name) refuse();
+            for (const auto& [id, other] : tasks_) {
+                if (id == task.id || !other.active()) continue;
+                std::error_code ec;
+                if (other.path == file || fs::equivalent(other.path, file, ec)) refuse();
+            }
+            targets.push_back(std::move(file));
+        }
+        // Validate the entire list before the first removal. Never recurse into a torrent folder.
+        for (const auto& file : targets) fs::remove(file);
+    }
+
     void control(Download& task, Action action) {
         if (dormant_.contains(task.id)) {
             if (action == Action::resume) {
@@ -96,6 +159,7 @@ export class DownloadService {
             } else if (action == Action::cancel) {
                 dormant_.erase(task.id);
                 task.status.state = State::removed;
+                rememberFiles(task);
                 publish(task);
             } else throw std::runtime_error("Task is paused");
             return;
@@ -112,8 +176,10 @@ export class DownloadService {
             }
             launch(task);
             break;
+        case Action::forgetFiles:
         case Action::forget: {
             if (task.active()) throw std::runtime_error("Cancel before removing a task");
+            if (action == Action::forgetFiles) deleteFiles(task);
             auto id = task.id;
             store_->erase(id);
             tasks_.erase(id);
@@ -146,17 +212,7 @@ export class DownloadService {
                 sink_({.error = ex.what()});
                 continue;
             }
-            if (task.status.state == State::complete && !task.knownOutput()) {
-                try {
-                    auto path = engine_->torrentOutput(task.gid, task.path.parent_path());
-                    if (!path.empty()) {
-                        task.path = std::move(path);
-                        task.torrentResolved = true;
-                    }
-                } catch (const std::exception&) {
-                    // The engine may already have evicted the result. Keep the directory accessible.
-                }
-            }
+            if (!task.active()) rememberFiles(task);
             publish(task, previous != task.status.state);
         }
     }
@@ -296,7 +352,10 @@ public:
         post([this, id, action] {
             auto it = tasks_.find(id);
             if (it == tasks_.end()) throw std::runtime_error("Task no longer exists");
-            control(it->second, action);
+            try { control(it->second, action); }
+            catch (const std::exception& ex) {
+                sink_({.error = ex.what(), .removalFailed = action == Action::forgetFiles});
+            }
         });
     }
 };

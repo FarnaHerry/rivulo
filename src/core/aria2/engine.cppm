@@ -148,19 +148,19 @@ public:
     }
 
     // A single-file torrent names a file, a multi-file one a common top-level directory.
-    fs::path torrentOutput(const std::string& gid, const fs::path& directory) {
+    std::vector<fs::path> torrentFiles(const std::string& gid, const fs::path& directory) {
         const auto files = rpc_.call("getFiles", Json::array({gid}));
-        fs::path root;
+        std::vector<fs::path> result;
         for (const auto& file : files) {
+            if (file.value("selected", "true") != "true") continue;
             const auto raw = file.at("path").get<std::string>();
             fs::path path(std::u8string(raw.begin(), raw.end()));
             auto relative = path.lexically_normal().lexically_relative(directory);
             if (relative.empty() || *relative.begin() == ".." || *relative.begin() == ".") return {};
-            auto item = directory / *relative.begin();
-            if (!root.empty() && root != item) return {};
-            root = item;
+            if (!result.empty() && *result.front().begin() != *relative.begin()) return {};
+            result.push_back(std::move(relative));
         }
-        return root;
+        return result;
     }
 
     void pause(const std::string& gid) override { rpc_.call("pause", Json::array({gid})); }

@@ -112,8 +112,13 @@ struct Model {
     return prefs->folder.empty() ? displayPath(startup.downloads) : prefs->folder;
   }
 
+  void requestRemoval(Id id = 0) {
+    deleteFiles = false;
+    removing = id;
+  }
+
   void begin(std::string link = {}) {
-    if (adding.Get() || !loaded.Get()) return;
+    if (adding.Get() || removing.Get() || !loaded.Get()) return;
     details = 0;
     error = std::string{};
     reviewing = std::move(link);
@@ -124,7 +129,7 @@ struct Model {
     adding = true;
   }
   std::function<void(Id, bool, std::string)> notify;
-  std::string saveError;
+  std::string saveError, removeError;
   struct Summary {
     int group;
     Status status;
@@ -134,6 +139,8 @@ struct Model {
   std::map<Id, Summary, std::greater<>> summaries;
   huxerui::State<bool> adding{false};
   huxerui::State<Id> details{0};
+  huxerui::State<Id> removing{0};
+  huxerui::State<bool> deleteFiles{false};
   huxerui::State<std::string> error{std::string{}};
   huxerui::State<TextEditingValue> folder{TextEditingValue::FromText(displayPath(startup.downloads))};
   std::vector<FileReference> grants;
@@ -147,6 +154,7 @@ struct Model {
 
   void update(Download row) {
     auto id = row.id;
+    if (removing.Get() == id && row.active()) requestRemoval();
     auto it = rows.find(id);
     auto& summary = summaries[id];
     if (it == rows.end() || summary.status != row.status.state || summary.size != row.status.total ||
@@ -409,6 +417,41 @@ View TaskDetails(ModelPtr model) {
 }
 
 [[huxerui::composable]]
+View RemoveTask(ModelPtr model) {
+  const auto id = model->removing.Get();
+  if (!model->rows.contains(id)) return View{};
+  const auto& row = model->rows.at(id).Get();
+  const auto& c = UseTheme().colors;
+  const bool allowed = row.knownOutput() && !row.files.empty();
+  const bool erase = allowed && model->deleteFiles.Get();
+  const auto path = displayPath(row.path);
+  return Column {
+    Head(UseString(msg::removeTitle), 19, c.on_surface),
+    Text(path).LineLimit(2).Overflow(TextOverflow::MiddleEllipsis)
+        .With(Foreground(c.on_surface_variant), FontSize(14), Tooltip(path)),
+    Checkbox(UseString(msg::deleteFiles), model->deleteFiles).With(Enabled(allowed))
+        .OnChanged([model](bool value) { model->deleteFiles = value; }),
+    !allowed ? View(Text(UseString(msg::deleteDisabled)).With(Foreground(c.on_surface_variant), FontSize(13))) :
+        erase ? View(Text(UseString(msg::deleteWarning)).With(Foreground(c.error), FontSize(13))) : View{},
+    Row {
+      Spacer(),
+      Theme(ThemeDefinition{}.Set(ButtonStyle{
+          .background = c.background, .label_style = {Font::System(14), c.on_surface},
+          .indication = feedback(c.primary)}),
+        Button(UseString(msg::cancel)).OnClick([model] { model->requestRemoval(); })),
+      Theme(ThemeDefinition{}.Set(ButtonStyle{
+          .background = erase ? c.error : c.primary, .label_style = {Font::System(14), erase ? c.surface : c.on_primary}}),
+        Button(UseString(erase ? msg::deleteConfirm : msg::removeOnly)).OnClick([model, id, erase] {
+          if (model->removing.Get() != id || model->deleteFiles.Get() != erase) return;
+          model->requestRemoval();
+          service->command(id, erase ? Action::forgetFiles : Action::forget);
+        })),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+  }.With(Frame{.width = 456}, Padding(24), Spacing(15), CornerRadius(16),
+         Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
 View RowActions(ModelPtr model, Id id) {
   if (!model->rows.contains(id)) return View{};
   const auto& row = model->rows.at(id).Get();
@@ -454,7 +497,9 @@ View RowActions(ModelPtr model, Id id) {
         }),
     button(Glyph::info, UseString(msg::taskDetails)).OnClick([model, id] { model->details = id; }),
     row.active() ? command(Action::cancel, Glyph::close, UseString(msg::cancelDownload))
-                 : command(Action::forget, Glyph::forget, UseString(msg::forget)),
+                 : View(button(Glyph::forget, UseString(msg::forget)).OnClick([model, id] {
+                     model->requestRemoval(id);
+                   })),
   }.With(CrossAlign(CrossAxisAlignment::Center));
 }
 
@@ -1047,9 +1092,11 @@ View Desktop(ModelPtr model) {
   auto notifications = app.LocalNotifications();
   auto completed = UseString(msg::completedNotice), failed = UseString(msg::failedNotice);
   auto saveError = UseString(msg::saveError);
+  auto removeError = UseString(msg::removeFailed);
   Lifecycle([=] {
     model->window = window;
     model->saveError = saveError;
+    model->removeError = removeError;
     model->toast = [toast](std::string message) { toast.Show(message); };
     model->notify = [weak = std::weak_ptr<Model>(model), scope, notifications, completed, failed, prefs = model->prefs]
                     (Id id, bool ok, std::string name) {
@@ -1063,7 +1110,7 @@ View Desktop(ModelPtr model) {
       }
     };
     return [model] { model->window.reset(); model->toast = {}; };
-  }, completed, failed, saveError);
+  }, completed, failed, saveError, removeError);
   UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
   Lifecycle([window, tray] { if (!tray) window.Show(); }, tray);
@@ -1109,12 +1156,17 @@ View Desktop(ModelPtr model) {
     }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
   }.With(Background(c.background), CrossAlign(CrossAxisAlignment::Stretch),
          Dialog {
-           .visible = adding || model->details.Get() != 0,
-           .content = [model] { return model->adding.Get() ? NewTask(model) : TaskDetails(model); },
+           .visible = adding || model->details.Get() != 0 || model->removing.Get() != 0,
+           .content = [model] {
+             if (model->adding.Get()) return NewTask(model);
+             if (model->removing.Get()) return RemoveTask(model);
+             return TaskDetails(model);
+           },
            .dismiss_on_outside_press = true,
            .dismiss_on_cancel = true,
            .on_dismiss_request = [model] {
              if (model->adding.Get()) model->leaveForm();
+             else if (model->removing.Get()) model->requestRemoval();
              else model->details = 0;
            },
          });
@@ -1179,11 +1231,13 @@ const Application application{
                     target->loaded = true;
                   } else if (change.task) target->update(std::move(*change.task));
                   else if (change.forgotten) {
+                    if (target->removing.Get() == change.forgotten) target->requestRemoval();
                     if (target->details.Get() == change.forgotten) target->details = 0;
                     target->rows.erase(change.forgotten);
                     target->summaries.erase(change.forgotten);
                     ++target->revision;
-                  } else if (!change.proposed.empty()) target->proposed = change.proposed;
+                  } else if (change.removalFailed) target->error = target->removeError;
+                  else if (!change.proposed.empty()) target->proposed = change.proposed;
                   else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
                 });
               }, true);
