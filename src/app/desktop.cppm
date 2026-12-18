@@ -45,9 +45,9 @@ export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
     if (flush) flush();
 #elif defined(__APPLE__)
     // Ask AppKit to draw native menus with the same appearance as the window.
-    auto get = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
-    auto string = reinterpret_cast<id(*)(id, SEL, const char*)>(objc_msgSend);
-    auto lookup = reinterpret_cast<id(*)(id, SEL, id)>(objc_msgSend);
+    auto get = reinterpret_cast<id(*)(Class, SEL)>(objc_msgSend);
+    auto string = reinterpret_cast<id(*)(Class, SEL, const char*)>(objc_msgSend);
+    auto lookup = reinterpret_cast<id(*)(Class, SEL, id)>(objc_msgSend);
     auto set = reinterpret_cast<void(*)(id, SEL, id)>(objc_msgSend);
     id app = get(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
     if (follow) {
