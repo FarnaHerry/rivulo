@@ -282,9 +282,15 @@ class EngineTest(unittest.TestCase):
         default = json.loads(settings.read_bytes())
         self.assertEqual(default["version"], 1)
         self.assertEqual(default["download"]["connectionsPerDownload"], 64)
+        self.assertEqual(default["bittorrent"]["seedMinutes"], -1)
+        self.assertEqual(default["bittorrent"]["uploadSlots"], 4)
+        self.assertTrue(default["bittorrent"]["dht"])
+        self.assertEqual(default["ed2k"], dict(maxConnections=100, uploadSlots=3,
+                                               portMapping=True, previewPriority=False))
         with closing(sqlite3.connect(root / "rivulo.db")) as conn:
             self.assertFalse(conn.execute("PRAGMA table_info(preferences)").fetchall())
-        for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}']:
+        for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}',
+                        b'{"bittorrent":{"seedMinutes":-2}}', b'{"ed2k":{"uploadSlots":0}}']:
             settings.write_bytes(invalid)
             self.desktop(root)
             self.assertEqual(json.loads(settings.read_bytes()), default)
@@ -456,7 +462,7 @@ class EngineTest(unittest.TestCase):
             client.send("add", url=self.base + "/file", path=str(self.dest),
                         options={"mirrors": self.base + "/other", "split": "2",
                                  "max-tries": "3", "timeout": "45", "retry-wait": "1",
-                                 "min-split-size": "2M", "bt-max-peers": "110",
+                                 "min-split-size": "2M", "ed2k-preview-priority": "true",
                                  "checksum": "sha-256=" + hashlib.sha256(DATA).hexdigest()})
             client.until(id=1, status="complete")
             client.send("add", url=self.base + "/file", path=str(self.dest.with_suffix(".bad")),
@@ -474,12 +480,17 @@ class EngineTest(unittest.TestCase):
         torrent.write_bytes(b"d4:info" + info + b"8:url-list" +
                             str(len(seed)).encode() + b":" + seed + b"e")
         with QueueClient(self.dest.parent / "state") as client:
-            client.send("add", url=str(torrent), path=str(self.dest), options={"seed-time": "0"})
+            client.send("add", url=str(torrent), path=str(self.dest),
+                        options={"seed-time": "0", "bt-max-peers": "30", "bt-max-uploads-per-torrent": "2",
+                                 "bt-first-last-piece-first": "true", "enable-dht": "false",
+                                 "enable-peer-exchange": "false", "bt-enable-lpd": "false"})
             client.until(id=1, status="complete")
         self.assertEqual(self.dest.with_name("seed.bin").read_bytes(), DATA)
         with closing(sqlite3.connect(self.dest.parent / "state" / "rivulo.db")) as db:
             saved = json.loads(db.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])
             self.assertTrue(saved["torrentResolved"])
+            self.assertEqual(saved["options"]["bt-max-uploads-per-torrent"], "2")
+            self.assertEqual(saved["options"]["enable-dht"], "false")
             self.assertEqual(Path(saved["path"]), self.dest.with_name("seed.bin"))
         with QueueClient(self.dest.parent / "state") as client:
             client.until(id=1, status="complete")

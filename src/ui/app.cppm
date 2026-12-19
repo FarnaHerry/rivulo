@@ -77,8 +77,8 @@ struct Draft {
 };
 
 enum class SortField { added, name, size };
-enum class DesktopPage { tasks, monitor, settings };
-enum class SettingsPage { general, downloads, network, extensions, about };
+enum class DesktopPage { tasks, monitor, extensions, settings };
+enum class SettingsPage { general, downloads, network, bt, ed2k, about };
 
 struct SortOrder {
   SortField field = SortField::added;
@@ -759,7 +759,7 @@ View Extensions(ModelPtr model) {
       busy ? msg::installing : path.empty() && result == Result::ready ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
   auto images = std::array{::app::images::chrome, ::app::images::edge,
                            ::app::images::chromium, ::app::images::firefox};
-  return panel(UseString(msg::extensions), Glyph::link, Column {
+  return panel(UseString(msg::browserSetup), Glyph::link, Column {
     Row {
       Select(std::array{0, 1, 2, 3}, selected, [images](int i) {
         constexpr std::array names{"Google Chrome", "Microsoft Edge", "Chromium", "Mozilla Firefox"};
@@ -800,7 +800,30 @@ View Extensions(ModelPtr model) {
 }
 
 [[huxerui::composable]]
-View EngineSettings(ModelPtr model, bool queue) {
+View ExtensionsPage(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  auto guide = [&](std::string title, std::string hint) {
+    return Column {
+      Head(title, 14, c.on_surface),
+      Text(hint).With(FontSize(13), Foreground(c.on_surface_variant)),
+    }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Stretch));
+  };
+  return ScrollView {
+    Column {
+      Extensions(model),
+      panel(UseString(msg::extensionUsage), Glyph::info, Column {
+        guide(UseString(msg::extensionCapture), UseString(msg::extensionCaptureHint)),
+        rule(c),
+        guide(UseString(msg::extensionScan), UseString(msg::extensionScanHint)),
+        rule(c),
+        guide(UseString(msg::extensionManual), UseString(msg::extensionManualHint)),
+      }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)), c),
+    }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
+  }.With(UseScrollRail(), Grow());
+}
+
+[[huxerui::composable]]
+View EngineSettings(ModelPtr model, SettingsPage section) {
   const auto& c = UseTheme().colors;
   const auto p = model->prefs.Get();
   const auto less = UseString(msg::lessValue), more = UseString(msg::moreValue);
@@ -820,14 +843,90 @@ View EngineSettings(ModelPtr model, bool queue) {
           .OnClick([adjust, step] { adjust(step); }),
     }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Center));
   };
-  if (!queue) {
+  auto toggle = [&](std::string label, bool Preferences::*field) {
+    return Row {
+      Text(label).With(Grow(), FontSize(14)),
+      Switch(p.*field).OnChanged([model, field](bool on) {
+        model->change([=](Preferences& next) { next.*field = on; });
+      }),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center));
+  };
+  auto reset = [&] {
+    return Row {
+      Spacer(),
+      Button(UseString(msg::protocolDefaults)).OnClick([model, section] {
+        model->change([section](Preferences& next) {
+          const Preferences defaults;
+          if (section == SettingsPage::bt) {
+            next.peers = defaults.peers;
+            next.btUploads = defaults.btUploads;
+            next.seedMinutes = defaults.seedMinutes;
+            next.btPreview = defaults.btPreview;
+            next.dht = defaults.dht;
+            next.peerExchange = defaults.peerExchange;
+            next.localDiscovery = defaults.localDiscovery;
+          } else {
+            next.ed2kConnections = defaults.ed2kConnections;
+            next.ed2kUploads = defaults.ed2kUploads;
+            next.ed2kPortMapping = defaults.ed2kPortMapping;
+            next.ed2kPreview = defaults.ed2kPreview;
+          }
+        });
+      }),
+    };
+  };
+  if (section == SettingsPage::bt) {
+    std::vector<int> times{-1, 0, 5, 15, 30, 60, 120, 360, 720, 1440};
+    auto index = std::ranges::lower_bound(times, p.seedMinutes) - times.begin();
+    if (index == times.size() || times[index] != p.seedMinutes)
+      times.insert(times.begin() + index, p.seedMinutes);
+    auto ratio = UseString(msg::btSeedAuto), off = UseString(msg::btSeedOff), unit = UseString(msg::btMinutes);
+    return Column {
+      panel(UseString(msg::btOptions), Glyph::download, Column {
+        line(UseString(msg::peers), &Preferences::peers, 1, 500, 10),
+        line(UseString(msg::btSlots), &Preferences::btUploads, 1, 100, 1),
+        rule(c),
+        toggle(UseString(msg::previewFirst), &Preferences::btPreview),
+        Row {
+          Text(UseString(msg::btSeed)).With(Grow(), FontSize(14)),
+          Select(times, static_cast<std::size_t>(index), [ratio, off, unit](int value) {
+            return Text(value < 0 ? ratio : !value ? off : std::to_string(value) + " " + unit).Key(value + 1);
+          }).OnChanged([model, times](std::size_t i) {
+            model->change([&](Preferences& next) { next.seedMinutes = times.at(i); });
+          }).With(Frame{.width = 180}),
+        }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
+        Text(UseString(msg::btHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      panel(UseString(msg::btDiscovery), Glyph::link, Column {
+        toggle(UseString(msg::btDht), &Preferences::dht),
+        rule(c),
+        toggle(UseString(msg::btExchange), &Preferences::peerExchange),
+        rule(c),
+        toggle(UseString(msg::btLocal), &Preferences::localDiscovery),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      reset(),
+    }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+  }
+  if (section == SettingsPage::ed2k) {
+    return Column {
+      panel(UseString(msg::edNetwork), Glyph::link, Column {
+        line(UseString(msg::edConnections), &Preferences::ed2kConnections, 1, 4096, 10),
+        line(UseString(msg::edSlots), &Preferences::ed2kUploads, 1, 1000, 1),
+        rule(c),
+        toggle(UseString(msg::edMapping), &Preferences::ed2kPortMapping),
+        Text(UseString(msg::edGlobalHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      panel(UseString(msg::edTasks), Glyph::download, toggle(UseString(msg::previewFirst), &Preferences::ed2kPreview), c),
+      reset(),
+    }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+  }
+  if (section == SettingsPage::network) {
     const auto seconds = " " + UseString(msg::seconds);
     return panel(UseString(msg::network), Glyph::settings, Column {
       line(UseString(msg::tries), &Preferences::tries, 1, 20, 1),
       line(UseString(msg::retryWait), &Preferences::retryWait, 0, 60, 1, seconds, UseString(msg::automatic)),
       line(UseString(msg::timeout), &Preferences::timeout, 5, 600, 5, seconds),
       line(UseString(msg::splitMiB), &Preferences::splitMiB, 1, 64, 1, " MiB"),
-      line(UseString(msg::peers), &Preferences::peers, 1, 500, 10),
       rule(c),
       Row {
         Spacer(),
@@ -838,7 +937,6 @@ View EngineSettings(ModelPtr model, bool queue) {
             next.retryWait = defaults.retryWait;
             next.timeout = defaults.timeout;
             next.splitMiB = defaults.splitMiB;
-            next.peers = defaults.peers;
           });
         }),
       },
@@ -962,7 +1060,7 @@ View DownloadSettings(ModelPtr model) {
               .OnClick([model] { model->change([](Preferences& p) { ++p.connections; }); }),
         }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Center)),
       }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
-      EngineSettings(model, true),
+      EngineSettings(model, SettingsPage::downloads),
   }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
@@ -1008,8 +1106,9 @@ View SettingsContent(ModelPtr model, SettingsPage page) {
   switch (page) {
     case SettingsPage::general: return GeneralSettings(model);
     case SettingsPage::downloads: return DownloadSettings(model);
-    case SettingsPage::network: return EngineSettings(model, false);
-    case SettingsPage::extensions: return Extensions(model);
+    case SettingsPage::network:
+    case SettingsPage::bt:
+    case SettingsPage::ed2k: return EngineSettings(model, page);
     case SettingsPage::about: return AboutSettings(model);
   }
   std::unreachable();
@@ -1034,7 +1133,8 @@ View Settings(ModelPtr model) {
       tab(SettingsPage::general, UseString(msg::general)),
       tab(SettingsPage::downloads, UseString(msg::downloads)),
       tab(SettingsPage::network, UseString(msg::networkTab)),
-      tab(SettingsPage::extensions, UseString(msg::extensionsTab)),
+      tab(SettingsPage::bt, "BT"),
+      tab(SettingsPage::ed2k, "ED2K"),
       tab(SettingsPage::about, UseString(msg::aboutTab)),
     }.With(Spacing(4), Padding(4), Background(c.surface), CornerRadius(12)),
     ScrollView {
@@ -1207,6 +1307,9 @@ View Sidebar(ModelPtr model, bool wide) {
     rule(c),
     navItem(compact, Glyph::pulse, UseString(msg::monitor), page == DesktopPage::monitor, 0, c, [model] {
       if (model->loaded.Get()) model->page = DesktopPage::monitor;
+    }),
+    navItem(compact, Glyph::link, UseString(msg::extensionsTab), page == DesktopPage::extensions, 0, c, [model] {
+      if (model->loaded.Get()) model->page = DesktopPage::extensions;
     }),
     navItem(compact, Glyph::settings, UseString(msg::settings), page == DesktopPage::settings, 0, c, [model] {
       if (model->loaded.Get()) model->page = DesktopPage::settings;
@@ -1453,8 +1556,10 @@ View Desktop(ModelPtr model) {
         adding || model->error->empty() ? View{} : View(Text(model->error).With(Foreground(c.error)).OnClick([model] {
           model->error = std::string{};
         })),
-        page == DesktopPage::settings ? Head(UseString(msg::settings), 23, c.on_surface) : View{},
+        page == DesktopPage::settings ? Head(UseString(msg::settings), 23, c.on_surface) :
+          page == DesktopPage::extensions ? Head(UseString(msg::extensions), 23, c.on_surface) : View{},
         page == DesktopPage::settings ? Settings(model) :
+          page == DesktopPage::extensions ? ExtensionsPage(model) :
           page == DesktopPage::monitor ? EngineMonitor(model) : Tasks(model, wide),
       }.With(Grow(), Padding(wide ? 26 : 16), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
     }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch)),

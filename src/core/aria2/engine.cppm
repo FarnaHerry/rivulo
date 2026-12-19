@@ -74,10 +74,13 @@ public:
         return {version(), process_.id(), port_, static_cast<std::uint64_t>(elapsed / 1s),
                 number("downloadSpeed"), number("uploadSpeed"), number("numActive")};
     }
-    void limits(int concurrent, int bandwidth) {
+    void limits(const EngineLimits& limits) {
         auto values = Json::object();
-        values["max-concurrent-downloads"] = std::to_string(concurrent);
-        values["max-overall-download-limit"] = std::to_string(std::uint64_t(bandwidth) * 1024 * 1024);
+        values["max-concurrent-downloads"] = std::to_string(limits.concurrent);
+        values["max-overall-download-limit"] = std::to_string(std::uint64_t(limits.bandwidth) * 1024 * 1024);
+        values["ed2k-max-connections"] = std::to_string(limits.ed2kConnections);
+        values["ed2k-upload-slots"] = std::to_string(limits.ed2kUploads);
+        values["ed2k-port-mapping"] = limits.ed2kPortMapping ? "true" : "false";
         rpc_.call("changeGlobalOption", Json::array({values}));
     }
     bool alive() { return !process_.exited(); }
@@ -120,7 +123,8 @@ public:
             "max-download-limit", "all-proxy", "referer", "user-agent", "checksum",
             "select-file", "media", "media-format", "media-video", "media-audio",
             "media-subtitles", "media-record-time", "max-tries", "timeout", "retry-wait", "min-split-size",
-            "seed-time", "bt-max-peers"};
+            "seed-time", "bt-max-peers", "bt-max-uploads-per-torrent", "bt-first-last-piece-first",
+            "enable-dht", "enable-peer-exchange", "bt-enable-lpd", "ed2k-preview-priority"};
         for (const auto& [key, value] : settings) {
             if (value.empty()) continue;
             if (key == "mirrors") {

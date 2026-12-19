@@ -15,7 +15,7 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入开发�
 ## 安装包和发布顺序
 
 1. 在根目录运行 `python scripts/package.py --store`。输出在 `target/store/`。只上传对应的内层扩展 ZIP。browser 包供 Chrome 和 Edge 共用，已移除开发用 key。firefox 包仅供 AMO。完整源文件位于 extension/，无压缩混淆、构建依赖或远程脚本。不要上传桌面安装程序或整套材料。
-2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。审核期间保持 storesLive 为 false。编译桌面端，在设置里为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
+2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。审核期间保持 storesLive 为 false。编译桌面端，在侧栏「浏览器扩展」中为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
 3. 公开提供与本次改动匹配的桌面版本、源代码和隐私说明。原始 v0.1.2 不包含全部功能。建议给审核员提供直接可下载的测试版，确保各平台安装后能注册对应 ID。确认隐私网址可访问。版本若有更新，重新生成 ZIP 和测试材料。
 4. 使用下方资料完成各平台信息、权限、网站、支持、隐私和测试说明。对照真实行为复核所有声明再提交。浏览器商店包和离线包避免同时启用。仅在商店批准并验证公开链接后填写 firefoxSlug，并按 Chrome、Edge、Chromium、Firefox 顺序启用 storesLive 中相应的开关。Chromium 复用 Chrome 条目。再次验证更新和离线安装。
 5. 提交前执行 `node tests/extension.cjs`、`npx --yes addons-linter@10.18.0 target/store/Rivulo-0.1.2-firefox-extension.zip` 和桌面测试。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。
@@ -35,7 +35,7 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入开发�
 
 点击扩展图标检查连接、跳过下一次下载或排除网站。也可粘贴网址，或右键点击网页链接发送给 Rivulo。扩展将完整链接、建议文件名和已知大小传给本机应用。自动接管默认关闭，排除隐私窗口。需要登录、表单提交或含有敏感令牌的下载建议留在浏览器。
 
-需要另行安装 Rivulo 桌面端并在「设置 → 扩展」配置本机连接。已经从商店安装的用户不需要再加载离线副本。
+需要另行安装 Rivulo 桌面端并在侧栏「浏览器扩展」中配置本机连接。已经从商店安装的用户不需要再加载离线副本。
 
 ### English description
 
@@ -45,7 +45,7 @@ Choose Scan page to find media, files and images on the current page. Results st
 
 Check the connection, skip the next download or exclude sites from the toolbar. You can also paste a URL or right-click a link to send it manually. The extension passes the complete link, suggested filename and known size to the desktop app on this computer. Automatic capture is off initially and excludes private windows. Keep sensitive, form-based and session-dependent downloads in your browser.
 
-Requires a separate Rivulo desktop installation. Configure the local connection in Settings → Extensions. Do not load the unpacked copy alongside the store version.
+Requires a separate Rivulo desktop installation. Configure the local connection under Extensions in the sidebar. Do not load the unpacked copy alongside the store version.
 
 ### Firefox 独有补充 / Firefox only
 
@@ -68,7 +68,7 @@ Requires a separate Rivulo desktop installation. Configure the local connection 
 
 ## Reviewer notes
 
-1. Install the matching Rivulo desktop build supplied with the submission. No account or payment is required. In Settings → Extensions, choose your browser and register the native host via Quick install. Ignore the unpacked loading instructions if the review extension is already installed.
+1. Install the matching Rivulo desktop build supplied with the submission. No account or payment is required. Open Extensions from the sidebar, choose your browser and register the native host via Quick install. Ignore the unpacked loading instructions if the review extension is already installed.
 2. Open the extension, check its connection and enable automatic capture. Use a normal desktop browsing window. Click an ordinary public file, for example the ZIP download of the Rivulo repository on GitHub. In the separate window choose Use browser and check that the browser downloads once.
 3. Repeat and choose Start download. Check that the desktop receives one task and there is no new browser download entry. Close a new confirmation to cancel. Downloads detected late may appear briefly before their cancelled entry is cleared. Repeat with a duplicate name and check the original file stays intact.
 4. Try the one-time bypass, exclusions, a private window and turning capture off. Manual links should still be queued for desktop review in a normal window. Exit Rivulo, then try an eligible download with capture enabled to test automatic startup.

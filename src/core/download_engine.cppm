@@ -7,6 +7,13 @@ inline constexpr int defaultConnections = 64;
 enum class State { queued, downloading, paused, complete, failed, removed };
 using Options = std::map<std::string, std::string>;
 
+struct EngineLimits {
+    int concurrent = 5, bandwidth = 0;
+    int ed2kConnections = 100, ed2kUploads = 3;
+    bool ed2kPortMapping = true;
+    bool operator==(const EngineLimits&) const = default;
+};
+
 bool isTorrent(const std::string& url) {
     return url.ends_with(".torrent") && !url.contains("://");
 }

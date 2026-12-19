@@ -19,13 +19,26 @@ export struct Preferences {
     bool notifications = true;
     Language language = Language::system;
     bool lightweight = false;
-    int concurrent = 5;
-    int bandwidth = 0; // MiB/s, zero means unlimited.
+    int concurrent = EngineLimits{}.concurrent;
+    int bandwidth = EngineLimits{}.bandwidth; // MiB/s, zero means unlimited.
     int tries = 2;
     int retryWait = 0;
     int timeout = 60;
     int splitMiB = 1;
     int peers = 100;
+    int btUploads = 4;
+    int seedMinutes = -1; // -1 follows the engine's ratio limit, 0 stops immediately.
+    bool btPreview = false;
+    bool dht = true;
+    bool peerExchange = true;
+    bool localDiscovery = true;
+    int ed2kConnections = EngineLimits{}.ed2kConnections;
+    int ed2kUploads = EngineLimits{}.ed2kUploads;
+    bool ed2kPortMapping = EngineLimits{}.ed2kPortMapping;
+    bool ed2kPreview = false;
+    EngineLimits limits() const {
+        return {concurrent, bandwidth, ed2kConnections, ed2kUploads, ed2kPortMapping};
+    }
     bool operator==(const Preferences&) const = default;
 };
 
@@ -56,7 +69,7 @@ Preferences parse(const Json& doc) {
         return group;
     };
     auto appearance = get("appearance"), behavior = get("behavior"), download = get("download");
-    auto network = get("network"), bt = get("bittorrent");
+    auto network = get("network"), bt = get("bittorrent"), ed = get("ed2k");
     p.appearance = static_cast<Appearance>(choice(appearance, "theme", themes));
     p.language = static_cast<Language>(choice(appearance, "language", languages));
     p.minimizeToTray = behavior.value("minimizeToTray", p.minimizeToTray);
@@ -72,6 +85,16 @@ Preferences parse(const Json& doc) {
     p.timeout = number(network, "timeout", p.timeout, 5, 600);
     p.splitMiB = number(network, "minSplitSizeMiB", p.splitMiB, 1, 64);
     p.peers = number(bt, "maxPeers", p.peers, 1, 500);
+    p.btUploads = number(bt, "uploadSlots", p.btUploads, 1, 100);
+    p.seedMinutes = number(bt, "seedMinutes", p.seedMinutes, -1, 10080);
+    p.btPreview = bt.value("previewPriority", p.btPreview);
+    p.dht = bt.value("dht", p.dht);
+    p.peerExchange = bt.value("peerExchange", p.peerExchange);
+    p.localDiscovery = bt.value("localDiscovery", p.localDiscovery);
+    p.ed2kConnections = number(ed, "maxConnections", p.ed2kConnections, 1, 4096);
+    p.ed2kUploads = number(ed, "uploadSlots", p.ed2kUploads, 1, 1000);
+    p.ed2kPortMapping = ed.value("portMapping", p.ed2kPortMapping);
+    p.ed2kPreview = ed.value("previewPriority", p.ed2kPreview);
     return p;
 }
 }
@@ -133,6 +156,16 @@ public:
         doc["network"]["timeout"] = p.timeout;
         doc["network"]["minSplitSizeMiB"] = p.splitMiB;
         doc["bittorrent"]["maxPeers"] = p.peers;
+        doc["bittorrent"]["uploadSlots"] = p.btUploads;
+        doc["bittorrent"]["seedMinutes"] = p.seedMinutes;
+        doc["bittorrent"]["previewPriority"] = p.btPreview;
+        doc["bittorrent"]["dht"] = p.dht;
+        doc["bittorrent"]["peerExchange"] = p.peerExchange;
+        doc["bittorrent"]["localDiscovery"] = p.localDiscovery;
+        doc["ed2k"]["maxConnections"] = p.ed2kConnections;
+        doc["ed2k"]["uploadSlots"] = p.ed2kUploads;
+        doc["ed2k"]["portMapping"] = p.ed2kPortMapping;
+        doc["ed2k"]["previewPriority"] = p.ed2kPreview;
 
         auto temp = path_;
         temp += ".tmp-" + std::to_string(std::random_device{}());

@@ -127,7 +127,7 @@ export class DownloadService {
     DownloadEngine& engine() {
         if (!engine_) {
             auto next = std::make_unique<aria2::Aria2Engine>(exe_, root_);
-            if (prefs_.concurrent != 5 || prefs_.bandwidth) next->limits(prefs_.concurrent, prefs_.bandwidth);
+            if (prefs_.limits() != EngineLimits{}) next->limits(prefs_.limits());
             engine_ = std::move(next);
         }
         return *engine_;
@@ -329,12 +329,12 @@ export class DownloadService {
             settings_.save(prefs_);
             saved_ = prefs_;
         } catch (const std::exception& ex) {
-            auto changed = prefs_.concurrent != saved_.concurrent || prefs_.bandwidth != saved_.bandwidth;
+            auto changed = prefs_.limits() != saved_.limits();
             prefs_ = saved_;
             sink_({.preferences = prefs_});
             sink_({.error = ex.what(), .saveFailed = true});
             if (changed && engine_) {
-                try { engine_->limits(prefs_.concurrent, prefs_.bandwidth); }
+                try { engine_->limits(prefs_.limits()); }
                 catch (const std::exception& e) { sink_({.error = e.what()}); }
             }
         }
@@ -427,14 +427,14 @@ public:
 
     void savePreferences(Preferences prefs) {
         post([this, prefs = std::move(prefs)] {
-            bool changed = prefs.concurrent != prefs_.concurrent || prefs.bandwidth != prefs_.bandwidth;
+            bool changed = prefs.limits() != prefs_.limits();
             try {
-                if (changed && engine_) engine_->limits(prefs.concurrent, prefs.bandwidth);
+                if (changed && engine_) engine_->limits(prefs.limits());
                 prefs_ = prefs;
                 saveAt_ = std::chrono::steady_clock::now() + 300ms;
             } catch (const std::exception& ex) {
                 if (changed && engine_) {
-                    try { engine_->limits(prefs_.concurrent, prefs_.bandwidth); }
+                    try { engine_->limits(prefs_.limits()); }
                     catch (const std::exception& failure) { sink_({.error = failure.what()}); }
                 }
                 sink_({.preferences = prefs_});
@@ -473,7 +473,19 @@ public:
                     options.try_emplace("retry-wait", std::to_string(prefs_.retryWait));
                     options.try_emplace("timeout", std::to_string(prefs_.timeout));
                     options.try_emplace("min-split-size", std::to_string(prefs_.splitMiB) + "M");
-                    options.try_emplace("bt-max-peers", std::to_string(prefs_.peers));
+                    if (isTorrent(url) || url.starts_with("magnet:?") ||
+                        url.substr(0, url.find_first_of("?#")).ends_with(".torrent")) {
+                        options.try_emplace("bt-max-peers", std::to_string(prefs_.peers));
+                        options.try_emplace("bt-max-uploads-per-torrent", std::to_string(prefs_.btUploads));
+                        options.try_emplace("bt-first-last-piece-first", prefs_.btPreview ? "true" : "false");
+                        options.try_emplace("enable-dht", prefs_.dht ? "true" : "false");
+                        options.try_emplace("enable-peer-exchange", prefs_.peerExchange ? "true" : "false");
+                        options.try_emplace("bt-enable-lpd", prefs_.localDiscovery ? "true" : "false");
+                        if (prefs_.seedMinutes >= 0)
+                            options.try_emplace("seed-time", std::to_string(prefs_.seedMinutes));
+                    } else if (url.starts_with("ed2k://|file|")) {
+                        options.try_emplace("ed2k-preview-priority", prefs_.ed2kPreview ? "true" : "false");
+                    }
                 }
                 Download row{0, url, dest};
                 row.options = options;
