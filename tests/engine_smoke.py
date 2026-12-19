@@ -203,6 +203,8 @@ class EngineTest(unittest.TestCase):
         self.verify_file()
 
     def desktop(self, root):
+        if sys.platform == "darwin" and not any(p.suffix == ".app" for p in EXE.parents):
+            self.skipTest("macOS notifications require Rivulo.app/Contents/MacOS/rivulo")
         env = dict(os.environ, RIVULO_STATE_DIR=str(root), RIVULO_UI_SMOKE="settings")
         subprocess.run([EXE], cwd=ROOT, env=env, check=True, timeout=25)
 

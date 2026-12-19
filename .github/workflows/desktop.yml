@@ -62,7 +62,7 @@ jobs:
         run: mcpp build --release --sysroot path:/
       - if: runner.os != 'Linux'
         run: mcpp build --release
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'Windows'
         run: python tests/engine_smoke.py
       - if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a python tests/engine_smoke.py
@@ -84,6 +84,11 @@ jobs:
       - name: Verify desktop bundles
         if: runner.os != 'Linux'
         run: python scripts/package.py
+      - name: Test the macOS app with its notification bundle
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k target/dist/Rivulo-*-macos-*.zip "$RUNNER_TEMP/rivulo-test"
+          python tests/engine_smoke.py "$RUNNER_TEMP/rivulo-test/Rivulo.app/Contents/MacOS/rivulo"
       - uses: actions/upload-artifact@v4
         with:
           name: rivulo-${{ runner.os }}-${{ runner.arch }}

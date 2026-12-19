@@ -36,3 +36,4 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 2. `mcpp run -- engine` 应显示引擎版本并退出。确认本次子进程已退出，不要结束其他应用的同名进程。
 3. 构建后运行 `python tests/engine_smoke.py`。多个构建共存时显式传入目标可执行文件路径。这个 Python 测试套件独立于 `mcpp test`。
 4. 桌面配置用例通过 `RIVULO_UI_SMOKE=settings` 挂载设置页，验证 JSON 首次写入、旧库迁移、损坏备份和新版本保护。Linux 没有 DISPLAY 时使用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过。
+5. macOS 通知组件需要应用包。解压 `scripts/package.py` 生成的 ZIP，将 `Rivulo.app/Contents/MacOS/rivulo` 路径传给测试脚本，裸二进制仅运行非桌面用例。
