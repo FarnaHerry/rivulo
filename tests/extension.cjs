@@ -31,7 +31,7 @@ function browser(chromium) {
     async resume(id) { items.get(id).paused = false; calls.push("resume" + id); },
     async cancel(id) {
       calls.push("cancel" + id);
-      Object.assign(items.get(id), {paused:false, state:"interrupted", error:"USER_CANCELED"});
+      Object.assign(items.get(id), {paused:chromium, canResume:false, state:"interrupted", error:"USER_CANCELED"});
     },
     async erase(query) {
       assert.deepEqual(Object.keys(query), ["id"]);
@@ -121,7 +121,8 @@ async function main() {
   for (const [id,cancel] of [
     [13,async()=>{ throw Error("cancel failed"); }],
     [14,async()=>Object.assign(items.get(14), {paused:false,state:"complete"})],
-    [15,async()=>Object.assign(items.get(15), {paused:false,state:"interrupted",error:"NETWORK_FAILED"})]
+    [15,async()=>Object.assign(items.get(15), {paused:false,state:"interrupted",error:"NETWORK_FAILED"})],
+    [16,async()=>Object.assign(items.get(16), {paused:true,canResume:true,state:"interrupted",error:"USER_CANCELED"})]
   ]) {
     api.downloads.cancel=cancel;
     const action=create(id);

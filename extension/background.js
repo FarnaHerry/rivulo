@@ -226,8 +226,10 @@ async function eraseCancelled(id, link) {
     const [item] = await api.downloads.search({id});
     if (!item) return true;
     if (item.id !== id || (item.finalUrl || item.url) !== link || item.state === "complete") return false;
-    if (item.state === "interrupted" && !item.paused) {
-      if (item.error && item.error !== "USER_CANCELED") return false;
+    // Chromium can keep paused=true on a terminal cancellation. Firefox
+    // also reports USER_CANCELED for a live pause, so require it to unpause.
+    const terminal = !item.paused || (!firefox && item.canResume === false);
+    if (item.state === "interrupted" && terminal && item.error === "USER_CANCELED") {
       await api.downloads.erase({id});
       return true;
     }
