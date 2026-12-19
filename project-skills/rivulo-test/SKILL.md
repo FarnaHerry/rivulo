@@ -25,7 +25,7 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 - 浏览器测试使用原生消息的模拟输入，不改本机注册表或浏览器配置。本地运行 `node tests/extension.cjs`，覆盖连续点击、跳过、网站规则和 Firefox 退回。Firefox 暂停后可同时返回 interrupted 和 paused，测试可续传源及宿主缺失。打包时核对 Chromium 与 Firefox 清单及各图标文件。
 - Linux CI 的 tests/browser_smoke.cjs 在临时 HOME 和独立 Chrome for Testing 配置中使用本地 HTTP 服务及真实原生宿主，模拟桌面接收、关闭取消或显式退回。验证页面资源扫描去重、只发送选中链接，直链确认前零请求、零下载记录，兜底仅清理被扩展取消的记录。检测弹窗、暂停、取消、继续、关闭接管、网站排除、单次跳过和手动发送。
 
-- 商店材料用 `python scripts/package.py --store`，按 docs/extension-stores.md 核对权限、签名 ID、隐私页和 ZIP 文件。授予前不要宣称已上架。
+- 商店材料用 `python scripts/package.py --store`，按 docs/extension-stores.md 核对权限、签名 ID、隐私页和 ZIP 文件。用 test_inbox 分别验证离线版和商店版来源，并拒绝近似 ID。批准前不要宣称已上架。
 
 ## 发行验证
 

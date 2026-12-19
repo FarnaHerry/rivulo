@@ -94,7 +94,8 @@ export Browser preferredBrowser() {
 constexpr auto host = "io.github.farnaherry.rivulo";
 // Only add verified dashboard IDs. A draft ID can be authorized for review
 // without advertising a public install link before approval.
-constexpr std::string_view chromeId{}, edgeId{}, firefoxSlug{};
+constexpr std::string_view chromeId = "ekiigopgflgldpmhahaekgaikohpkmop";
+constexpr std::string_view edgeId{}, firefoxSlug{};
 constexpr bool storesLive[] = {false, false, false, false};
 export std::string storePage(Browser browser) {
     if (!storesLive[static_cast<std::size_t>(browser)]) return {};
