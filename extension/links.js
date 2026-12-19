@@ -19,6 +19,45 @@
     return domains.some(d => host === d || host.endsWith("." + d));
   }
 
+  // Scan only on demand. No network probes, observers or persistent URL list.
+  function resources() {
+    const found = new Map();
+    const types = {
+      media: /\.(?:m3u8|mpd|mp4|m4v|mkv|webm|mov|avi|flv|mp3|wav|ogg|opus|flac|aac|m4a)$/i,
+      files: /\.(?:zip|7z|rar|gz|bz2|xz|tar|tgz|zst|iso|exe|msi|msix|dmg|pkg|apk|deb|rpm|appimage|pdf|epub|docx?|xlsx?|pptx?|csv|txt|torrent)$/i,
+      images: /\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico)$/i
+    };
+    function add(raw, hint) {
+      if (!raw || raw.length > 16384 || raw.startsWith("#")) return;
+      let url;
+      try { url = new URL(raw, document.baseURI); } catch { return; }
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+      url.hash = "";
+      if (found.has(url.href) || url.href.length > 16384) return;
+      const type = Object.keys(types).find(key => types[key].test(url.pathname)) || hint;
+      if (!type) return;
+      found.set(url.href, {url: url.href, type});
+    }
+    for (const node of document.querySelectorAll("video,audio,video source,audio source"))
+      add(node.currentSrc || node.getAttribute("src"), "media");
+    for (const entry of performance.getEntriesByType("resource"))
+      add(entry.name, ["video", "audio"].includes(entry.initiatorType) ? "media" : undefined);
+    for (const node of document.querySelectorAll("a[href]"))
+      add(node.getAttribute("href"), node.hasAttribute("download") ? "files" : undefined);
+    for (const node of document.images) add(node.currentSrc || node.getAttribute("src"), "images");
+    // Keep large galleries from crowding out video manifests and documents.
+    const items = [];
+    for (const type of Object.keys(types))
+      items.push(...Array.from(found.values()).filter(item => item.type === type).slice(0, 60));
+    return {items, truncated: items.length < found.size};
+  }
+
+  api.runtime.onMessage.addListener((request, sender, respond) => {
+    if (request?.op !== "scan" || sender.id !== api.runtime.id ||
+        sender.url !== api.runtime.getURL("popup.html")) return;
+    respond(resources());
+  });
+
   window.addEventListener("click", event => {
     if (!enabled || !event.isTrusted || !event.cancelable || event.defaultPrevented ||
         event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;

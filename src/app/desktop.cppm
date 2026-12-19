@@ -108,6 +108,49 @@ export std::string storePage(Browser browser) {
 }
 
 constexpr auto origin = "chrome-extension://dllnolbmaaleimcjeamjhaepbbbbiemd/";
+constexpr auto firefoxId = "rivulo@farnaherry.github.io";
+
+// The browser enforces its native host manifest. Also check the exact caller
+// here, including any extra IDs explicitly registered by register_host.py.
+export bool allowedOrigin(std::string_view caller, const fs::path& root, const fs::path& program) {
+    constexpr std::string_view prefix = "chrome-extension://";
+    if (!caller.starts_with(prefix) || caller.size() != prefix.size() + 33 || caller.back() != '/') return false;
+    const auto id = caller.substr(prefix.size(), 32);
+    if (id.find_first_not_of("abcdefghijklmnop") != std::string_view::npos) return false;
+    if (caller == origin || id == chromeId || id == edgeId) return true;
+    auto registered = [&](const fs::path& dir) {
+        std::ifstream file(dir / "NativeMessagingHosts" / (std::string(host) + ".json"));
+        if (!file) return false;
+        auto doc = nlohmann::json::parse(file, nullptr, false);
+        if (!doc.is_object() || doc["name"] != host || doc["type"] != "stdio" ||
+            !doc["path"].is_string() || !doc["allowed_origins"].is_array()) return false;
+        auto path = doc["path"].get<std::string>();
+        std::error_code ec;
+        if (!fs::equivalent(fs::path(std::u8string(path.begin(), path.end())), program, ec)) return false;
+        for (const auto& entry : doc["allowed_origins"])
+            if (entry == std::string(caller)) return true;
+        return false;
+    };
+#ifdef _WIN32
+    return registered(root);
+#else
+    (void)root;
+    auto home = std::getenv("HOME");
+    if (!home || !*home) return false;
+#ifdef __APPLE__
+    auto base = fs::path(home) / "Library/Application Support";
+    return registered(base / "Google/Chrome") || registered(base / "Microsoft Edge") || registered(base / "Chromium");
+#else
+    auto config = std::getenv("XDG_CONFIG_HOME");
+    auto base = config && *config ? fs::path(config) : fs::path(home) / ".config";
+    return registered(base / "google-chrome") || registered(base / "microsoft-edge") || registered(base / "chromium");
+#endif
+#endif
+}
+
+export bool allowedFirefox(const fs::path& manifest, std::string_view id) {
+    return id == firefoxId && manifest.is_absolute() && manifest.filename() == std::string(host) + ".json";
+}
 
 #ifdef _WIN32
 fs::path browserPath(Browser browser) {
@@ -283,7 +326,7 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     doc["description"] = "Rivulo link inbox";
     doc["type"] = "stdio";
     doc["path"] = std::string(path.begin(), path.end());
-    if (firefox) doc["allowed_extensions"] = nlohmann::json::array({"rivulo@farnaherry.github.io"});
+    if (firefox) doc["allowed_extensions"] = nlohmann::json::array({firefoxId});
     else {
         auto allowed = nlohmann::json::array({origin});
         for (auto id : {chromeId, edgeId}) {

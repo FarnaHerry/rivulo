@@ -367,6 +367,12 @@ View NewTask(ModelPtr model) {
     Row {
       Text(validation).LineLimit(2).Overflow(TextOverflow::Ellipsis)
           .With(Grow(), FontSize(13), Foreground(c.error)),
+      captured ? View(Theme(ThemeDefinition{}.Set(ButtonStyle{
+          .background = c.surface, .label_style = {Font::System(14), c.on_surface_variant},
+          .indication = feedback(c.primary)}),
+        Button(UseString(msg::cancel)).OnClick([model] {
+          if (model->window && !model->capture.empty()) model->window->Close();
+        }))) : View{},
       Theme(ThemeDefinition{}.Set(ButtonStyle{
           .background = c.background, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),

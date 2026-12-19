@@ -152,3 +152,70 @@ field("manual").onsubmit = async event => {
   finally { field("send").disabled = false; }
 };
 check();
+
+const scan = field("scan");
+const filters = field("filters");
+const items = field("items");
+
+function showResources(found) {
+  function select(type) {
+    for (const button of filters.children)
+      button.setAttribute("aria-pressed", String(button.value === type));
+    items.replaceChildren();
+    for (const item of found.filter(entry => entry.type === type)) {
+      const url = new URL(item.url);
+      const li = document.createElement("li");
+      const labels = document.createElement("div");
+      const title = document.createElement("span");
+      let leaf = url.pathname.split("/").pop();
+      try { leaf = decodeURIComponent(leaf); } catch { /* keep the encoded filename */ }
+      title.textContent = leaf || url.hostname;
+      title.dir = "auto";
+      const site = document.createElement("small");
+      site.textContent = url.host;
+      labels.append(title, site);
+      const button = document.createElement("button");
+      button.textContent = message("download");
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const status = await api.runtime.sendMessage({op:"resource", url:url.href});
+          result(status || "error");
+        } catch { result("error"); }
+        finally { button.disabled = false; }
+      };
+      li.append(labels, button);
+      items.append(li);
+    }
+    items.scrollTop = 0;
+  }
+  for (const type of ["media","files","images"]) {
+    const count = found.filter(item => item.type === type).length;
+    if (!count) continue;
+    const button = document.createElement("button");
+    button.value = type;
+    button.textContent = message(type) + " " + count;
+    button.onclick = () => select(type);
+    filters.append(button);
+  }
+  filters.hidden = !found.length;
+  if (found.length) select(filters.firstElementChild.value);
+}
+
+scan.onclick = async () => {
+  scan.disabled = true;
+  filters.replaceChildren();
+  filters.hidden = true;
+  items.replaceChildren();
+  const status = field("scanStatus");
+  status.textContent = message("scanning");
+  try {
+    const [tab] = await api.tabs.query({active:true, currentWindow:true});
+    if (!tab?.id || tab.incognito) throw Error();
+    const response = await api.tabs.sendMessage(tab.id, {op:"scan"}, {frameId:0});
+    showResources(response.items);
+    status.textContent = message(!response.items.length ? "noResources" :
+      response.truncated ? "limited" : "scanDone");
+  } catch { status.textContent = message("scanFailed"); }
+  finally { scan.disabled = false; }
+};

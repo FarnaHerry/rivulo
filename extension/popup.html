@@ -20,6 +20,15 @@
       <button id="skip" class="secondary" disabled data-text="skip"></button>
     </section>
     <output id="result" aria-live="polite"></output>
+    <section id="resources">
+      <div class="scan-bar">
+        <b data-text="resources"></b>
+        <button id="scan" type="button" data-text="scan"></button>
+      </div>
+      <p id="scanStatus" role="status" data-text="scanHelp"></p>
+      <div id="filters" hidden></div>
+      <ul id="items"></ul>
+    </section>
     <details>
       <summary data-text="rules"></summary>
       <p data-text="rulesHelp"></p>

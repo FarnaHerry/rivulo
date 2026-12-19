@@ -16,6 +16,7 @@ import nlohmann.json;
 import rivulo.ui;
 import rivulo.instance;
 import rivulo.inbox;
+import rivulo.desktop;
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -220,8 +221,12 @@ int main(int argc, char** argv) try {
         return rivulo::ui::run(exe, instance.root, downloads(), program, arg(1) == "--browser-capture");
     }
     if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
-    if (argc >= 3 && arg(2) == "rivulo@farnaherry.github.io") return rivulo::inbox::nativeHost(stateDirectory(), program);
-    if (arg(1).starts_with("chrome-extension://")) return rivulo::inbox::nativeHost(stateDirectory(), program);
+    if (arg(1).starts_with("chrome-extension://")) {
+        if (!rivulo::desktop::allowedOrigin(arg(1), stateDirectory(), program)) return 2;
+        return rivulo::inbox::nativeHost(stateDirectory(), program);
+    }
+    if (argc >= 3 && rivulo::desktop::allowedFirefox(fs::path(argv[1]), arg(2)))
+        return rivulo::inbox::nativeHost(stateDirectory(), program);
     if (argc == 3 && arg(1) == "add") {
         rivulo::inbox::submit(stateDirectory(), arg(2));
         return 0;

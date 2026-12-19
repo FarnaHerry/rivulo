@@ -163,6 +163,16 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(firefox["background"]["scripts"], [manifest["background"]["service_worker"]])
         addon_id = firefox["browser_specific_settings"]["gecko"]["id"]
         payload = json.dumps({"url": self.base + "/firefox"}).encode()
+        # A matching scheme alone, copied suffixes, or the wrong host manifest
+        # must never authorize a native message or queue its URL.
+        for args in [("chrome-extension://" + "a" * 32 + "/",),
+                     (origin + "extra",), (origin[:-1] + ".invalid/",),
+                     (str(root / "other.json"), addon_id),
+                     (str(root / "io.github.farnaherry.rivulo.json"), "unrelated@example.org")]:
+            refused = subprocess.run([EXE, *args], env=env, input=len(payload).to_bytes(4, sys.byteorder) + payload,
+                                     capture_output=True, timeout=10)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(refused.stdout, b"")
         reply = send(str(root / "io.github.farnaherry.rivulo.json"), addon_id,
                      data=len(payload).to_bytes(4, sys.byteorder) + payload)
         self.assertEqual(int.from_bytes(reply[:4], sys.byteorder), len(reply) - 4)

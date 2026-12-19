@@ -152,6 +152,19 @@ async function main() {
     await answer;
   }
   assert.deepEqual(direct.calls,["download "+url]);
+  const panel={id:"rivulo",url:"extension://rivulo/popup.html"};
+  const resource={op:"resource",url};
+  assert.equal(send(resource,sender,()=>{}),undefined);
+  direct.prefs.enabled=false;
+  direct.prefs.skipNext=true;
+  for (const status of ["offline","cancelled","accepted","returned"]) {
+    const answer=new Promise(resolve=>send(resource,panel,resolve));
+    await tick();
+    direct.ports.at(-1).onMessage.fire({status});
+    assert.equal(await answer,status);
+    assert.equal(direct.prefs.skipNext,true);
+    assert.equal(direct.calls.length,status==="returned" ? 2 : 1);
+  }
 
   const ff=browser(false);
   await tick();

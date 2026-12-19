@@ -31,6 +31,8 @@
 
 在浏览器里点击下载，在独立窗口选择文件名和保存位置。你可以选择用 Rivulo 下载，也可以交还浏览器。开启自动接管后，扩展在点击时识别明确的下载链接，其他下载尝试暂停等待确认。关窗、Esc 或两分钟未确认即取消。只有选择「用浏览器下载」才会交还浏览器。扩展只清理本次由它取消的下载记录。
 
+点「嗅探当前页」按需查找网页中的音视频、文件和图片，选择「下载」后在本机确认。扫描结果仅在面板中临时显示。
+
 点击扩展图标检查连接、跳过下一次下载或排除网站。也可粘贴网址，或右键点击网页链接发送给 Rivulo。扩展将完整链接、建议文件名和已知大小传给本机应用。自动接管默认关闭，排除隐私窗口。需要登录、表单提交或含有敏感令牌的下载建议留在浏览器。
 
 需要另行安装 Rivulo 桌面端并在「设置 → 浏览器扩展」配置本机连接。已经从商店安装的用户不需要再加载离线副本。
@@ -38,6 +40,8 @@
 ### English description
 
 Choose a filename and folder in a separate Rivulo window or leave the download with your browser. With automatic capture enabled, the extension intercepts recognizable file links on click and tries to pause other downloads. Closing the window, pressing Esc or waiting two minutes cancels. Choose Use browser to start or resume a browser download. The extension clears only the download entry it cancelled for this request.
+
+Choose Scan page to find media, files and images on the current page. Results stay in the popup. Choose Download to review a selected link on this computer.
 
 Check the connection, skip the next download or exclude sites from the toolbar. You can also paste a URL or right-click a link to send it manually. The extension passes the complete link, suggested filename and known size to the desktop app on this computer. Automatic capture is off initially and excludes private windows. Keep sensitive, form-based and session-dependent downloads in your browser.
 
@@ -54,7 +58,7 @@ Requires a separate Rivulo desktop installation. Configure the local connection 
 | 权限 | 审核理由 |
 | --- | --- |
 | downloads | Detect eligible downloads, pause them, check that the original is still held, then cancel or resume that exact item. Clear its cancelled entry by ID. Start a browser download when requested or when the host is unavailable before handoff. |
-| HTTP(S) content script | Identify user clicks on explicit download links in top-level pages with capture enabled. No remote code or page scraping. |
+| HTTP(S) content script | Identify user clicks on explicit download links in top-level pages with capture enabled. On explicit Scan page requests, list media, image and file URLs from the current page and resource timing entries. Only a selected URL goes to the desktop. No remote code. |
 | nativeMessaging | Contact the local Rivulo host for connection checks, manual sending, startup and confirmation. |
 | contextMenus | Offer a user-initiated action on HTTP(S) links. |
 | storage | Keep capture consent, exclusions, last result and a single-use bypass locally. |
@@ -68,4 +72,5 @@ Requires a separate Rivulo desktop installation. Configure the local connection 
 2. Open the extension, check its connection and enable automatic capture. Use a normal desktop browsing window. Click an ordinary public file, for example the ZIP download of the Rivulo repository on GitHub. In the separate window choose Use browser and check that the browser downloads once.
 3. Repeat and choose Start download. Check that the desktop receives one task and there is no new browser download entry. Close a new confirmation to cancel. Downloads detected late may appear briefly before their cancelled entry is cleared. Repeat with a duplicate name and check the original file stays intact.
 4. Try the one-time bypass, exclusions, a private window and turning capture off. Manual links should still be queued for desktop review in a normal window. Exit Rivulo, then try an eligible download with capture enabled to test automatic startup.
-5. On Firefox only, optionally authorize an HTTPS file host in the popup, then open a direct attachment on that host in a top-level tab. Test all three decisions, revoke access and try again. A file that requires cookies or a POST body may need to stay in the browser.
+5. Disable automatic capture. On a regular web page with media or file links, choose Scan page. Select a file and press Download. Confirm that Cancel closes the desktop prompt without downloading. This uses the existing top-level content script and requires no extra permission.
+6. On Firefox only, optionally authorize an HTTPS file host in the popup, then open a direct attachment on that host in a top-level tab. Test all three decisions, revoke access and try again. A file that requires cookies or a POST body may need to stay in the browser.

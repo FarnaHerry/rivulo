@@ -19,7 +19,13 @@ const env = {...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".conf
 let directRequests = 0;
 const server = http.createServer((req, res) => {
   if (req.url === "/") return res.end('<a href="/direct.zip">Direct</a><a href="/marked" download="named.zip">Marked</a>' +
+    '<a href="/playlist.m3u8?example=private">Media</a><a href="/playlist.m3u8?example=private#copy">Duplicate</a>' +
+    '<a href="blob:https://example.test/file.mp4">Blob</a><a href="/image.webp">Image</a>' +
     '<a href="/sample.txt">Download</a><a href="/fast.txt">Tiny</a>');
+  if (req.url.startsWith("/playlist") || req.url === "/image.webp") {
+    ++directRequests;
+    return res.end();
+  }
   if (req.url === "/direct.zip" || req.url === "/marked") {
     ++directRequests;
     res.writeHead(200, {"Content-Type":"application/octet-stream", "Content-Disposition":"attachment"});
@@ -96,6 +102,23 @@ async function main() {
     }
     const waitStatus = status => waitFor(() => worker.evaluate(async s =>
       (await chrome.storage.local.get("lastStatus")).lastStatus === s, status));
+    // Keep the web page active as it would be with a toolbar popup.
+    await page.bringToFront();
+    await panel.evaluate(() => document.querySelector("#scan").click());
+    await panel.locator("#items button").first().waitFor({timeout:5000});
+    assert.equal(await panel.locator("#filters button").count(), 3);
+    assert.equal(await panel.locator("#items li").count(), 1);
+    assert.equal(await panel.locator("#items span").textContent(), "playlist.m3u8");
+    assert.ok(!(await panel.locator("#items").textContent()).includes("private"));
+    assert.equal(directRequests, 0);
+    await panel.evaluate(() => document.querySelector("#items button").click());
+    const resource = await getOffer();
+    assert.equal(fs.readFileSync(resource, "utf8").split("\n")[0], base + "/playlist.m3u8?example=private");
+    await choose(resource, "cancelled");
+    await waitStatus("cancelled");
+    assert.equal(directRequests, 0);
+    assert.deepEqual(await downloads(), []);
+    console.log("Page scan, selection and cancellation passed");
     for (const [url, status] of [["/direct.zip","accepted"], ["/marked","cancelled"], ["/marked","returned"]]) {
       await page.locator('a[href="' + url + '"]').click();
       const offer = await getOffer();

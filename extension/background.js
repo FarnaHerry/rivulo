@@ -82,8 +82,10 @@ api.runtime.onMessage.addListener((request, sender, respond) => {
   if (request?.op === "linkClick" && sender.tab && sender.frameId === 0 &&
       validLink(sender.url) && validLink(request.url)) {
     interceptLink(request, sender.url).then(respond);
-  } else if (request?.op === "send" && sender.url === api.runtime.getURL("popup.html")) {
-    send(request.url).then(respond);
+  } else if (sender.url === api.runtime.getURL("popup.html") && validLink(request?.url)) {
+    if (request.op === "send") send(request.url).then(respond);
+    else if (request.op === "resource") interceptLink(request, "", true).then(respond);
+    else return;
   } else return;
   return true;
 });
@@ -93,26 +95,28 @@ function stopBrowser(status) {
 }
 
 let clickId = 0;
-async function interceptLink({url, name}, referrer) {
+async function interceptLink({url, name}, referrer, selected = false) {
   const id = "click-" + ++clickId;
   const item = {id, url, referrer};
   const filename = typeof name === "string" && /^[^\\/:*?"<>|\x00-\x1f\x7f]{1,240}$/.test(name) &&
     !/[. ]$/.test(name) ? name : "";
   let status;
   try {
-    if (await eligible(item)) {
+    if (selected || await eligible(item)) {
       held.set(id, item);
       void report("waiting");
       status = await decide(item, url, filename, 0);
     }
   } catch { status = "error"; }
   finally { held.delete(id); }
-  if (!stopBrowser(status)) {
+  // A selected resource has no original browser action to restore.
+  if (selected ? status === "returned" : !stopBrowser(status)) {
     // Downloads started by this extension are excluded from the pause fallback.
     try { await api.downloads.download(filename ? {url, filename} : {url}); }
     catch { status = "resumeFailed"; }
   }
   if (status) await report(status);
+  return status;
 }
 
 // Before the host acknowledges the offer, a missing host leaves the browser
