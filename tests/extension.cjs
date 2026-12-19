@@ -1,0 +1,118 @@
+// Exercise both browser event models without touching a user's browser profile.
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const {setImmediate: tick} = require("node:timers/promises");
+const source = fs.readFileSync("extension/background.js", "utf8");
+const url = "https://cdn.example.test/download?id=1";
+const event = () => ({addListener(f) { this.fire = f; }, hasListener(f) { return this.fire === f; }});
+
+function browser(chromium) {
+  const prefs = {consent: true, enabled: true};
+  const store = {
+    async get() { return {...prefs}; },
+    async remove(key) { delete prefs[key]; },
+    async set(changes) { Object.assign(prefs, changes); }
+  };
+  const calls = [], items = new Map(), ports = [];
+  const downloads = {
+    onCreated:event(), onChanged:event(), onDeterminingFilename:chromium ? event() : null,
+    async search({id}) { return [items.get(id)]; },
+    async pause(id) { items.get(id).paused = true; calls.push("pause" + id); },
+    async resume(id) { items.get(id).paused = false; calls.push("resume" + id); },
+    async cancel(id) { calls.push("cancel" + id); }
+  };
+  const api = {
+    downloads, storage:{local:store,session:store}, i18n:{getMessage:k=>k},
+    action:{setBadgeText(){},setBadgeBackgroundColor(){},setTitle(){}},
+    contextMenus:{onClicked:event()}, permissions:{onAdded:event(),contains:async()=>true},
+    webRequest:{onHeadersReceived:event(),onErrorOccurred:event()},
+    runtime:{onMessage:event(),onInstalled:event(),connectNative(){
+      const port = {onMessage:event(),onDisconnect:event(),disconnect(){},
+        postMessage(data) { this.last=data; }};
+      ports.push(port);
+      return port;
+    }}
+  };
+  const ctx = {chrome:api,URL,clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref()};
+  vm.runInNewContext(source,ctx);
+  function create(id, extra={}) {
+    const item={id,url,state:"in_progress",paused:false,danger:"safe",filename:"/private/a.txt",totalBytes:42,...extra};
+    items.set(id,item);
+    if (!chromium) return downloads.onCreated.fire({...item});
+    return new Promise(resolve=>downloads.onDeterminingFilename.fire({...item},resolve));
+  }
+  return {create,api,calls,ports,prefs,items};
+}
+
+async function main() {
+  const {create,api,ports,calls,prefs,items}=browser(true);
+  for (const p of [{incognito:true},{danger:"uncommon"},{mime:"text/html"},{paused:true},
+                   {url:"blob:https://example.test/test"},{byExtensionId:"other"},{url:"https://x:y@test/"}])
+    await create(1,p);
+  prefs.domains=["example.test"];
+  await create(1);
+  prefs.domains=["ample.test"];
+  prefs.consent=false;
+  await create(1);
+  assert.deepEqual(calls,[]);
+  prefs.consent=true;
+  prefs.skipNext=true;
+  const pair=Promise.all([create(1),create(2),create(3)]);
+  await tick();
+  assert.equal(ports.length,1);
+  assert.equal(ports[0].last.name,"a.txt");
+  assert.equal(ports[0].last.launch,true);
+  assert.equal(ports[0].last.size,42);
+  await ports[0].onMessage.fire({status:"verify"});
+  assert.equal(ports[0].last.holding,true);
+  ports[0].onMessage.fire({status:"accepted"});
+  await pair;
+  assert.deepEqual(calls.sort(),["cancel2","cancel3","pause2","pause3"]);
+  const changed=create(4);
+  await tick();
+  items.get(4).paused=false;
+  api.downloads.onChanged.fire({id:4,paused:{current:false}});
+  await changed;
+  assert.equal(calls.at(-1),"pause4");
+  const failed=create(5);
+  await tick();
+  ports.at(-1).onDisconnect.fire();
+  await failed;
+  assert.equal(calls.at(-1),"resume5");
+
+  const ff=browser(false);
+  await tick();
+  const headers=ff.api.webRequest.onHeadersReceived;
+  const response={url,requestId:"a",method:"GET",statusCode:200,responseHeaders:[
+    {name:"Content-Disposition",value:"attachment; filename*=UTF-8''test%20file.txt"},
+    {name:"Content-Length",value:"123"}]};
+  await headers.fire({...response,incognito:true});
+  assert.equal(ff.ports.length,0);
+  const review=headers.fire(response);
+  await tick();
+  assert.equal(ff.ports[0].last.name,"test file.txt");
+  assert.equal(ff.ports[0].last.size,123);
+  await ff.ports[0].onMessage.fire({status:"verify"});
+  assert.equal(ff.ports[0].last.holding,true);
+  ff.ports[0].onMessage.fire({status:"returned"});
+  assert.equal((await review).cancel,undefined);
+  ff.create(6);
+  await tick();
+  assert.deepEqual(ff.calls,[]);
+  const confirm=headers.fire({...response,requestId:"b"});
+  await tick();
+  ff.ports[1].onMessage.fire({status:"accepted"});
+  assert.equal((await confirm).cancel,true);
+  await headers.fire({...response,requestId:"c",method:"POST"});
+  ff.create(7);
+  await tick();
+  assert.deepEqual(ff.calls,[]);
+  ff.create(8);
+  await tick();
+  ff.ports[2].onMessage.fire({status:"returned"});
+  await tick();
+  assert.deepEqual(ff.calls,["pause8","resume8"]);
+  console.log("Extension handoff, filters, bypass, duplicate and Firefox fallback checks passed");
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

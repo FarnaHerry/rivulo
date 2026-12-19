@@ -93,11 +93,12 @@ public:
 #endif
     }
 
-    explicit DesktopInstance(const fs::path& primary) {
+    explicit DesktopInstance(const fs::path& primary, bool browser = false) {
         if (acquire(primary)) {
             root = primary;
             return;
         }
+        if (browser) return;
 #ifdef NDEBUG
         allowActivation(primary);
         // An empty directory coalesces repeated launch requests without carrying user input.

@@ -55,16 +55,18 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 - MCP 客户端配置可执行文件的绝对路径，参数为 `["mcp"]`。通过 stdio 暴露 `propose_download`，参数为 `{"url":"https://example.org/file"}`。成功代表等待确认。
 - 在「设置 → 浏览器扩展」中确认浏览器，点击「快速安装」。Windows 会尝试预选默认浏览器。Rivulo 会为当前用户准备扩展、注册本地宿主、复制加载路径并尝试打开浏览器的扩展管理页。设置页也能再次复制路径或打开目录。
 - Chrome、Edge 或 Chromium 的扩展尚未上架。在扩展管理页开启开发者模式，选择「加载已解压的扩展程序」并粘贴目录路径。右键网页链接选择「发送链接到 Rivulo」，回到应用确认后才开始下载。
-- Firefox 121 或更高版本在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
+- 当前开发版扩展支持 Firefox 140 或更高版本，在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
 - Chromium 系浏览器也可手动加载源码中的 `extension/` 文件夹，复制扩展 ID，再运行 `python scripts/register_host.py <Rivulo可执行文件路径> <扩展ID> --browser chrome` 注册当前用户的本地宿主，另支持 `edge` 和 `chromium`。安装应用不会自动注册。
 
 #### 浏览器下载接管（0.1.2 起）
 
 1. 升级桌面端后重新执行「快速安装」。已经加载同一目录的用户，请在浏览器扩展管理页重新加载扩展，确认新增的下载权限。v0.1.1 桌面端仅支持手动发送链接。
-2. 打开 Rivulo，点击浏览器工具栏的 Rivulo 图标。面板可检测桌面端连接、开关「接管浏览器下载」，也可粘贴链接手动发送。Linux 原生 Chrome 默认在 `~/.config/google-chrome/NativeMessagingHosts/` 查找宿主。自定义用户数据目录或容器化浏览器可能无法访问宿主，请先看面板检测结果。
-3. 开启接管（默认开启）后，新的普通 HTTP(S) 下载先暂停，Rivulo 尝试恢复主窗口并弹出确认框。点击「开始下载」时再次核对浏览器任务是否仍暂停，引擎接收后扩展才取消原下载。浏览器历史中可能显示一条已取消的记录。选择「用浏览器下载」、关闭确认框、两分钟未确认或桌面端不可用时，浏览器继续下载。已有表单不会被覆盖，待处理请求可从侧栏打开。
+2. 在工具栏的 Rivulo 面板主动开启「接管浏览器下载」。本次升级后需重新选择。扩展先暂停普通 HTTP(S) 下载，必要时尝试启动桌面端，使用单独的确认窗显示来源域名、建议文件名、已知大小和保存目录。已打开的主窗口及草稿保持原状态。手动发送独立排队，扩展也可以单独关闭自动接管。Linux 宿主路径默认在 `~/.config/google-chrome/NativeMessagingHosts/`，自定义配置、沙盒或系统前台策略可能影响连接或唤起。
+3. 确认后会复核任务仍在等待，下载引擎接收后扩展才取消原下载。浏览器历史中可能保留已取消记录。选择「用浏览器下载」、按 Esc、关窗、两分钟未确认或接管失败时，原下载继续。引擎接收后的网络失败可在 Rivulo 重试。1.5 秒内连续点击同一来源、链接、名称和大小的任务，会在首次决定仍未完成时共用确认结果。
 4. 确认框优先采用浏览器建议的文件名。已有文件、断点文件或正在使用的路径会自动避让，例如 `报告 (1).pdf`。手动新建任务仍需自行处理重名。
-5. 扩展仅向本机发送下载链接和建议的文件名，不传本地目录、Cookie、请求头或 POST 请求体。私密窗口、其他扩展发起的下载、标记为不安全的下载以及 blob、data 等链接不接管。需要登录或表单提交的文件建议留在浏览器下载。小文件可能在暂停前已经完成。
+5. 扩展向本机发送完整下载链接、建议文件名和已知大小，不传本地目录、Cookie、请求头或 POST 请求体。私密窗口、其他扩展发起的下载、标记为不安全的下载以及 blob、data 等链接不接管。需要登录或表单提交的文件建议留在浏览器下载。小文件可能在暂停前已经完成。
+6. 「下次下载使用浏览器」跳过一次符合条件的请求。「网站排除规则」支持域名或网址，匹配下载地址、已知来源与子域名，不影响手动发送。Firefox 可另行为指定 HTTPS 主机授权，对直接访问的 GET 附件尝试提前拦截。退回时浏览器继续原响应。这项可选功能需要网页请求权限，不安装网页脚本。
+7. [扩展隐私说明](website/privacy.html) · [商店注册、打包和审核材料](docs/extension-stores.md)。运行 `python scripts/package.py --store` 生成商店草稿包，普通离线安装请使用发行包中的扩展。当前未上架，尚无正式商店 ID，正式版 v0.1.2 不含上述开发版变更。
 
 ## 构建与运行
 

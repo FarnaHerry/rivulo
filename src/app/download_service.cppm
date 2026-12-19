@@ -27,6 +27,7 @@ export struct Change {
     std::string proposed;
     fs::path capture;
     fs::path suggestedName;
+    std::uint64_t browserSize = 0;
     std::optional<Preferences> preferences;
     bool saveFailed = false;
     bool activate = false;
@@ -52,7 +53,7 @@ export class DownloadService {
     SettingsRepository settings_{root_};
     Preferences saved_;
     std::optional<std::chrono::steady_clock::time_point> saveAt_;
-    std::optional<inbox::Link> proposal_;
+    std::optional<inbox::Link> proposal_, browser_;
     std::jthread worker_;
 
     bool inUse(const fs::path& path) const {
@@ -96,9 +97,10 @@ export class DownloadService {
     }
 
     void acknowledge(const std::string& url, const fs::path& capture) {
-        if (!proposal_ || proposal_->url != url || (!capture.empty() && proposal_->file != capture)) return;
-        fs::remove(proposal_->file);
-        proposal_.reset();
+        auto& current = capture.empty() ? proposal_ : browser_;
+        if (!current || current->url != url || (!capture.empty() && current->file != capture)) return;
+        fs::remove(current->file);
+        current.reset();
     }
 
     void post(std::function<void()> command) {
@@ -309,16 +311,17 @@ export class DownloadService {
                 if (fs::is_directory(fs::symlink_status(request, ec)) && fs::remove(request, ec))
                     sink_({.activate = true});
             }
-            if (proposal_ && proposal_->capture() && !proposal_->live()) {
-                sink_({.capture = proposal_->file});
-                proposal_.reset();
+            if (browser_ && !browser_->live()) {
+                sink_({.capture = browser_->file});
+                browser_.reset();
             }
-            if (listen_ && !inboxFailed_ && !proposal_) {
+            if (listen_ && !inboxFailed_) {
                 try {
-                    proposal_ = inbox::next(root_);
-                    if (proposal_) sink_({.proposed = proposal_->url,
-                        .capture = proposal_->capture() ? proposal_->file : fs::path{},
-                        .suggestedName = suggestedName(*proposal_)});
+                    if (!browser_ && (browser_ = inbox::next(root_, true)))
+                        sink_({.proposed = browser_->url, .capture = browser_->file,
+                               .suggestedName = suggestedName(*browser_), .browserSize = browser_->size});
+                    if (!proposal_ && (proposal_ = inbox::next(root_, false)))
+                        sink_({.proposed = proposal_->url});
                 } catch (const std::exception&) {
                     inboxFailed_ = true;
                     sink_({.error = "Unable to read link inbox"});
@@ -333,7 +336,7 @@ export class DownloadService {
                 auto wake = [&] { return !pending_.empty(); };
                 if (saveAt_) cv_.wait_until(lock, stop, *saveAt_, wake);
                 else if (busy) cv_.wait_for(lock, stop, 300ms, wake);
-                else if (listen_) cv_.wait_for(lock, stop, 1s, wake);
+                else if (listen_) cv_.wait_for(lock, stop, 400ms, wake);
                 else cv_.wait(lock, stop, wake);
                 commands.swap(pending_);
             }
@@ -387,12 +390,12 @@ public:
 
     void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}, fs::path capture = {}) {
         post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed, capture]() mutable {
-            if (!capture.empty() && (!proposal_ || proposal_->file != capture ||
-                                     proposal_->url != reviewed || url != reviewed)) {
+            if (!capture.empty() && (!browser_ || browser_->file != capture ||
+                                     browser_->url != reviewed || url != reviewed)) {
                 sink_({.captureExpired = true});
                 return;
             }
-            auto retry = reviewed.empty() ? std::nullopt : std::exchange(proposal_, std::nullopt);
+            auto retry = reviewed.empty() ? std::nullopt : std::exchange(capture.empty() ? proposal_ : browser_, std::nullopt);
             if (!capture.empty() && !retry->claim()) {
                 sink_({.captureExpired = true});
                 return;

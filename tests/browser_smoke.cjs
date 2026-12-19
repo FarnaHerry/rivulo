@@ -63,6 +63,10 @@ async function main() {
     await panel.locator("#connection[data-ready]").waitFor();
     console.log("Status:", await panel.locator("#connection").textContent());
     assert.equal(await panel.locator("#connection").getAttribute("data-ready"), "true");
+    await panel.locator("#enabled:enabled").waitFor();
+    assert.equal(await panel.locator("#enabled").isChecked(), false);
+    await panel.locator("#enabled").check();
+    await waitFor(() => worker.evaluate(async () => (await chrome.storage.local.get("consent")).consent));
     const page = await context.newPage();
     // Exercise normal Chrome filename selection, not Playwright's GUID downloads.
     const session = await context.newCDPSession(page);
@@ -82,7 +86,10 @@ async function main() {
       const dir = path.join(state, "inbox");
       const file = await waitFor(() => fs.existsSync(dir) && fs.readdirSync(dir).find(f => f.endsWith(".capture")));
       const offer = path.join(dir, file);
-      assert.equal(fs.readFileSync(offer, "utf8"), base + url + "\n" + name);
+      const [link, leaf, size] = fs.readFileSync(offer, "utf8").split("\n");
+      assert.equal(link, base + url);
+      assert.equal(leaf, name);
+      if (size) assert.equal(Number(size), url === "/fast.txt" ? 4 : 1024 * 1024);
       if (accepted) {
         // Let Chrome finish filename selection during a longer desktop review.
         if (url === "/sample.txt") await delay(11000);
@@ -104,11 +111,31 @@ async function main() {
       }
       console.log(accepted ? "Desktop accepted, browser cancelled" : "Desktop declined, browser completed");
     }
+    async function browserOnly() {
+      const count = (await downloads()).length;
+      await page.locator("a").last().click();
+      await waitFor(async () => (await downloads()).length > count && (await latest()).state === "complete");
+      assert.equal(fs.readdirSync(path.join(state,"inbox")).some(f => f.endsWith(".capture")), false);
+    }
+    await panel.locator("#skip").click();
+    await panel.locator('#skip[aria-pressed="true"]').waitFor();
+    await browserOnly();
+    await panel.locator('#skip[aria-pressed="false"]').waitFor();
+    await panel.locator("summary").click();
+    await panel.locator("#exclude input").fill(base);
+    await panel.locator("#exclude button").click();
+    await panel.locator("#domains button").waitFor();
+    await browserOnly();
+    if (fs.existsSync("target/store")) {
+      // A real extension page in a disposable profile, with only local test data.
+      await panel.locator("body").screenshot({path:"target/store/chrome-panel.png"});
+    }
+    await panel.locator("#domains button").click();
+    await panel.locator("#domains button").waitFor({state: "hidden"});
     await panel.locator("#enabled").uncheck();
     await waitFor(() => worker.evaluate(async () => (await chrome.storage.local.get("enabled")).enabled === false));
-    await page.locator("a").first().click();
-    await waitFor(async () => (await latest()).state === "complete");
-    assert.equal((await downloads()).length, 4);
+    await browserOnly();
+    assert.equal((await downloads()).length, 6);
     await panel.locator("#url").fill(base + "/manual");
     await panel.locator("#send").click();
     await waitFor(() => fs.readdirSync(path.join(state,"inbox")).some(f => f.endsWith(".url")));

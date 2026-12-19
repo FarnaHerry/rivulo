@@ -57,6 +57,7 @@ struct Startup {
   fs::path exe, root, downloads;
   fs::path program;
   desktop::Browser browser;
+  bool background = false;
 };
 Startup startup;
 std::unique_ptr<DownloadService> service;
@@ -89,6 +90,10 @@ struct Model {
   huxerui::State<desktop::Installation> installation{desktop::Installation{}};
 
   fs::path capture, suggestedName;
+  std::uint64_t browserSize = 0;
+  bool standalone = false;
+  fs::path activeOffer;
+  std::optional<WindowHandle> reviewWindow;
   void leaveForm(bool ignore = false) {
     if (!reviewing.empty()) {
       if (ignore || !capture.empty())
@@ -236,10 +241,38 @@ ScrollBar UseScrollRail() {
   return ScrollBar{style};
 }
 
+std::string fileLabel(const fs::path& path) {
+  auto suffix = path.extension().u8string();
+  std::string ext(suffix.begin(), suffix.end());
+  ext = ext.size() > 1 && ext.size() <= 5 && std::ranges::all_of(ext, [](unsigned char ch) {
+    return ch < 128;
+  }) ? ext.substr(1) : "FILE";
+  for (char& ch : ext) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  return ext;
+}
+
+std::string displaySource(const std::string& url);
+
+View CaptureSummary(ModelPtr model, const ColorScheme& c) {
+  auto from = displaySource(model->reviewing);
+  auto start = from.find("://");
+  if (start != std::string::npos) from.erase(0, start + 3);
+  from = from.substr(0, from.find('/'));
+  if (model->browserSize) from += "   ·   " + bytes(model->browserSize);
+  return Row {
+    Text(fileLabel(model->suggestedName)).Align(TextAlign::Center).VerticalAlign(TextVerticalAlign::Center)
+        .With(Frame{48, 48}, Background(c.primary_container), Foreground(c.primary), FontSize(12), CornerRadius(10)),
+    Column {
+      Head(displayPath(model->suggestedName), 17, c.on_surface),
+      Text(from).LineLimit(1).Overflow(TextOverflow::Ellipsis).With(Foreground(c.on_surface_variant), FontSize(13)),
+    }.With(Grow(), Spacing(3), CrossAlign(CrossAxisAlignment::Stretch)),
+  }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center));
+}
+
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
   auto [url, name, mirrors, advanced, fields, mode, format, issue] = model->draft;
-  const bool captured = !model->reviewing.empty() && !model->capture.empty();
+  const bool captured = model->standalone;
   const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
   const std::vector<std::string> formats{"mp4", "mkv"};
   auto picker = UseService<FilePicker>();
@@ -256,18 +289,18 @@ View NewTask(ModelPtr model) {
   // Align the picker with the bottom of the 36 dp editor, excluding that inset.
   const Frame pickerFrame{.width = 88, .height = 36};
   return Column {
-    Row {
+    captured ? View{} : View(Row {
       Head(model->reviewing.empty() ? UseString(msg::newTask) : UseString(msg::review), 20, c.on_surface),
       Spacer(),
       IconButton(symbol(Glyph::close), UseString(msg::close)).OnClick([model] { model->leaveForm(); }),
-    }.With(CrossAlign(CrossAxisAlignment::Center)),
+    }.With(CrossAlign(CrossAxisAlignment::Center))),
     ScrollView {
       Column {
-        Row {
+        captured ? CaptureSummary(model, c) : View(Row {
           TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(msg::url)).Placeholder(UseString(msg::urlHint))
               .LeadingIcon(symbol(Glyph::link))
-              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow(), Enabled(!captured)),
-          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(!captured && picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
+              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow()),
+          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
             scope.Launch([picker, model, url, clear]() -> Task<void> {
               FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
               auto file = co_await picker->OpenFileAsync(std::move(filter));
@@ -278,7 +311,7 @@ View NewTask(ModelPtr model) {
               }
             });
           }),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
+        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End))),
         TextField(name).Variant(TextFieldVariant::Outlined).Label(UseString(msg::filename)).Placeholder(UseString(msg::nameHint))
             .OnChanged([name, clear](const TextEditingValue& text) { name = text; clear(Issue::path); }),
         Row {
@@ -338,10 +371,12 @@ View NewTask(ModelPtr model) {
           .background = c.background, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),
         Button(UseString(model->reviewing.empty() ? msg::cancel :
-            model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model] {
-          model->leaveForm(true);
+            model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
+          if (captured && model->window) model->window->Close();
+          else model->leaveForm(true);
         })),
       Button(UseString(msg::start)).OnClick([=] {
+        if (captured && model->capture.empty()) return;
         auto link = url->text;
         if (auto first = link.find_first_not_of(" \r\n\t"); first != std::string::npos)
           link = link.substr(first, link.find_last_not_of(" \r\n\t") - first + 1);
@@ -391,9 +426,10 @@ View NewTask(ModelPtr model) {
         model->filter = 0;
         model->query = TextEditingValue{};
         model->adding = false;
+        if (captured && model->window) model->window->Close();
       }),
     }.With(Padding(railGutter), Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
-  }.With(Frame{.width = 590, .height = advanced.Get() ? 600.0F : 364.0F},
+  }.With(captured ? Frame{} : Frame{.width = 590, .height = advanced.Get() ? 600.0F : 364.0F},
          Spacing(14), Padding(22), CornerRadius(16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
@@ -563,12 +599,7 @@ View TaskRow(ModelPtr model, Id id) {
     auto remaining = (s.total - s.completed) / s.speed;
     size += std::format("    {} {}:{:02}", UseString(msg::remaining), remaining / 60, remaining % 60);
   }
-  auto suffix = row.path.extension().u8string();
-  std::string ext(suffix.begin(), suffix.end());
-  ext = ext.size() > 1 && ext.size() <= 5 && std::ranges::all_of(ext, [](unsigned char ch) {
-    return ch < 128;
-  }) ? ext.substr(1) : "FILE";
-  for (char& ch : ext) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  auto ext = fileLabel(row.path);
   return Row {
     Text(ext).Align(TextAlign::Center).VerticalAlign(TextVerticalAlign::Center)
         .With(Frame{48.0F, 48.0F}, Background(tint), Foreground(accent),
@@ -683,18 +714,19 @@ View Extensions(ModelPtr model) {
   auto browser = static_cast<Browser>(selected.Get());
   auto result = state->result;
   bool busy = result == Result::preparing;
-  auto prepare = [=] {
+  auto prepare = [=](bool store) {
     if (state->result == Result::preparing) return;
     state = desktop::Installation{Result::preparing};
-    scope.Launch([state, clipboard, browser]() -> Task<void> {
+    scope.Launch([state, clipboard, browser, store]() -> Task<void> {
       auto prepared = co_await RunWorker([browser] {
         auto source = startup.exe.parent_path().parent_path() / "extension";
         return desktop::install(browser, startup.program, source, startup.root);
       });
       if (prepared.result == Result::ready) {
-        prepared.copied = clipboard->WriteText(displayPath(prepared.selection));
-        bool opened = co_await RunWorker([binary = prepared.binary, browser] {
-          return desktop::openExtensions(browser, binary);
+        if (store) prepared.selection.clear();
+        else prepared.copied = clipboard->WriteText(displayPath(prepared.selection));
+        bool opened = co_await RunWorker([binary = prepared.binary, browser, store] {
+          return desktop::openExtensions(browser, binary, store);
         });
         if (!opened) prepared.result = Result::launchFailed;
       }
@@ -706,7 +738,7 @@ View Extensions(ModelPtr model) {
   auto folderFailed = UseString(msg::extensionFolderError);
   auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
   auto status = result == Result::missing ? msg::noBrowser : result == Result::error ? msg::installError :
-      busy ? msg::installing : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
+      busy ? msg::installing : path.empty() && result == Result::ready ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
   auto images = std::array{::app::images::chrome, ::app::images::edge,
                            ::app::images::chromium, ::app::images::firefox};
   return panel(UseString(msg::extensions), Glyph::link, Column {
@@ -720,12 +752,14 @@ View Extensions(ModelPtr model) {
         selected = i;
         state = desktop::Installation{};
       }).With(Grow(), Enabled(!busy)),
-      Button(UseString(msg::install)).With(Enabled(!busy)).OnClick(prepare),
+      desktop::storePage(browser).empty() ? View{} : View(Button(UseString(msg::storeInstall))
+          .With(Enabled(!busy)).OnClick([prepare] { prepare(true); })),
+      Button(UseString(msg::install)).With(Enabled(!busy)).OnClick([prepare] { prepare(false); }),
     }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
     result == Result::idle ? View(Text(UseString(msg::installInfo)).With(FontSize(13), Foreground(c.on_surface_variant))) : View{},
     result == Result::launchFailed ? View(Text(UseString(msg::openFailed)).With(Foreground(c.error))) : View{},
-    Text(UseString(status)).With(FontSize(14), Foreground(result == Result::error || result == Result::missing ?
-        c.error : c.on_surface_variant)),
+    result == Result::idle ? View{} : View(Text(UseString(status)).With(FontSize(14), Foreground(result == Result::error || result == Result::missing ?
+        c.error : c.on_surface_variant))),
     path.empty() ? View{} : View(Column {
       Text(state->copied ? copied : failed).With(FontSize(13), Foreground(state->copied ? c.primary : c.error)),
       Row {
@@ -1190,7 +1224,10 @@ View Desktop(ModelPtr model) {
   }, completed, failed, saveError, removeError, captureExpired);
   UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
-  Lifecycle([window, tray] { if (!tray) window.Show(); }, tray);
+  Lifecycle([window, tray] {
+    if (!tray) window.Show();
+    else if (std::exchange(startup.background, false)) window.Hide();
+  }, tray);
   const bool hide = tray && model->loaded.Get() && model->prefs->minimizeToTray;
   window.OnCloseRequest([model, app] {
     if (model->retired || model->quitting) return false;
@@ -1250,6 +1287,25 @@ View Desktop(ModelPtr model) {
 }
 
 [[huxerui::composable]]
+View BrowserReview(ModelPtr model) {
+  auto window = UseWindow();
+  window.OnCloseRequest([model] {
+    if (!model->capture.empty()) model->leaveForm(true);
+    return false;
+  });
+  window.OnShortcut(Key::Escape, {}, [window] { window.Close(); return true; });
+  const auto& c = UseTheme().colors;
+  return Column {
+    WindowTitleBar {
+      Image(icon).With(Frame{26, 26}), Head(UseString(msg::browserDownload), 16, c.on_surface), Spacer(),
+    }.With(Frame{.height = 44}, Padding(EdgeInsets::Symmetric(16, 0)), Spacing(10),
+           CrossAlign(CrossAxisAlignment::Center)),
+    rule(c),
+    NewTask(model).With(Grow()),
+  }.With(Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
 View Root(ModelPtr model) {
   const auto mode = model->prefs->appearance;
   bool dark = isDark(mode, UseSystemThemeBrightness());
@@ -1264,15 +1320,40 @@ View Root(ModelPtr model) {
   c.on_surface = dark ? Color::Rgb(234, 242, 245) : Color::Rgb(26, 43, 53);
   c.on_surface_variant = dark ? Color::Rgb(157, 177, 192) : Color::Rgb(87, 106, 124);
   c.outline = dark ? Color::Rgb(47, 61, 72) : Color::Rgb(224, 230, 235);
-  return FlatTheme {theme, Desktop(model)};
+  return FlatTheme {theme, model->standalone ? BrowserReview(model) : Desktop(model)};
 }
 
-View App() {
-  auto model = UseService<Model>();
+View WindowContent(ModelPtr model) {
   auto language = model->prefs->language;
   auto locale = language == Language::system ? UseService<Resources>()->Configuration().locale :
       Locale::FromLanguageTag(language == Language::chinese ? "zh-CN" : "en-US");
   return ProvideEnvironment(locale, Scope([model] { return Root(model); }));
+}
+
+View App() { return WindowContent(UseService<Model>()); }
+
+void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
+  // The editor owns a separate draft, independent of the main window's lifetime.
+  auto review = std::make_shared<Model>();
+  review->standalone = true;
+  review->loaded = true;
+  review->prefs = target->prefs;
+  review->capture = change.capture;
+  review->suggestedName = change.suggestedName;
+  review->browserSize = change.browserSize;
+  review->begin(change.proposed);
+  try {
+    auto window = app.OpenWindow([review] { return WindowContent(review); }, WindowOptions{
+        .title = "Rivulo", .initial_size = {580, 372}, .minimum_size = Size{440, 342},
+        .chrome_mode = WindowChromeMode::Custom, .title_bar_height = 44.0F});
+    review->window = window;
+    target->reviewWindow = window;
+    target->activeOffer = change.capture;
+    window.Show();
+    window.Activate();
+  } catch (const std::exception&) {
+    review->leaveForm(true);
+  }
 }
 
 const Application application{
@@ -1318,17 +1399,14 @@ const Application application{
                     ++target->revision;
                   } else if (change.removalFailed) target->error = target->removeError;
                   else if (!change.proposed.empty()) {
-                    target->capture = change.capture;
-                    target->suggestedName = change.suggestedName;
-                    if (!change.capture.empty()) {
-                      showDesktop(target, app);
-                      // A restored or newly created window can still be behind the browser
-                      // until the first frame commits. Raise it once, never pin it.
+                    if (change.capture.empty()) target->proposed = change.proposed;
+                    else if (!target->quitting) {
+                      openReview(target, change, app);
                       scope.Launch([weak, capture = change.capture]() -> Task<void> {
                         co_await Delay(std::chrono::milliseconds(100));
                         auto target = weak.lock();
-                        if (!target || target->quitting || target->capture != capture || !target->window) co_return;
-                        auto window = *target->window;
+                        if (!target || target->quitting || target->activeOffer != capture || !target->reviewWindow) co_return;
+                        auto window = *target->reviewWindow;
                         if (window.IsOpen() && window.LifecycleState() != WindowLifecycleState::Active) {
                           bool raised = window.SetAlwaysOnTop(true);
                           window.Activate();
@@ -1336,16 +1414,9 @@ const Application application{
                         }
                       });
                     }
-                    if (!change.capture.empty() && !target->adding.Get() && !target->removing.Get() &&
-                        !target->details.Get() && target->loaded.Get()) target->begin(change.proposed);
-                    else target->proposed = change.proposed;
-                  } else if (!change.capture.empty() && target->capture == change.capture) {
-                    target->capture.clear();
-                    target->proposed = std::string{};
-                    if (!target->reviewing.empty()) {
-                      target->reviewing.clear();
-                      target->leaveForm();
-                    }
+                  } else if (!change.capture.empty()) {
+                    if (target->activeOffer == change.capture && target->reviewWindow && target->reviewWindow->IsOpen())
+                      target->reviewWindow->Close();
                   }
                   else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
                 });
@@ -1354,8 +1425,8 @@ const Application application{
     },
 };
 
-export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, const fs::path& program) {
-  startup = {exe, root, downloads, program, desktop::preferredBrowser()};
+export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, const fs::path& program, bool background = false) {
+  startup = {exe, root, downloads, program, desktop::preferredBrowser(), background};
   int code = RunApplication();
   service.reset();
   return code;

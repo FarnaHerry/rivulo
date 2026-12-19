@@ -214,9 +214,14 @@ int main(int argc, char** argv) try {
         auto text = fs::path(argv[index]).u8string();
         return std::string(text.begin(), text.end());
     };
+    if (argc == 2 && (arg(1) == "--browser-capture" || arg(1) == "--browser-open")) {
+        rivulo::DesktopInstance instance(stateDirectory(), true);
+        if (instance.root.empty()) return 0;
+        return rivulo::ui::run(exe, instance.root, downloads(), program, arg(1) == "--browser-capture");
+    }
     if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
-    if (argc >= 3 && arg(2) == "rivulo@farnaherry.github.io") return rivulo::inbox::nativeHost(stateDirectory());
-    if (arg(1).starts_with("chrome-extension://")) return rivulo::inbox::nativeHost(stateDirectory());
+    if (argc >= 3 && arg(2) == "rivulo@farnaherry.github.io") return rivulo::inbox::nativeHost(stateDirectory(), program);
+    if (arg(1).starts_with("chrome-extension://")) return rivulo::inbox::nativeHost(stateDirectory(), program);
     if (argc == 3 && arg(1) == "add") {
         rivulo::inbox::submit(stateDirectory(), arg(2));
         return 0;

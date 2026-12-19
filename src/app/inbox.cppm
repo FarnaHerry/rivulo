@@ -7,6 +7,7 @@ export module rivulo.inbox;
 
 import std;
 import rivulo.instance;
+import rivulo.desktop;
 import nlohmann.json;
 
 namespace rivulo::inbox {
@@ -34,7 +35,7 @@ export bool safeName(const std::string& name) {
 }
 
 export fs::path submit(const fs::path& root, const std::string& url, bool capture = false,
-                       std::optional<std::string> suggestion = {}) {
+                       std::optional<std::string> suggestion = {}, std::uint64_t size = 0) {
     if (!valid(url)) throw std::invalid_argument("Expected an HTTP(S) link");
     auto dir = root / "inbox";
     fs::create_directories(dir);
@@ -44,6 +45,7 @@ export fs::path submit(const fs::path& root, const std::string& url, bool captur
     std::ofstream out(tmp, std::ios::binary);
     out << url;
     if (capture && suggestion) out << '\n' << (safeName(*suggestion) ? *suggestion : "");
+    if (capture && suggestion && size) out << '\n' << size;
     out.close();
     if (!out) throw std::runtime_error("Failed to queue link");
     auto file = dir / (key + (capture ? ".capture" : ".url"));
@@ -56,6 +58,7 @@ export struct Link {
     std::string url;
     std::optional<std::string> suggestion;
 
+    std::uint64_t size = 0;
     bool capture() const { return file.extension() == ".capture"; }
     bool live() const {
         std::error_code ec;
@@ -87,30 +90,37 @@ export struct Link {
     }
 };
 
-export std::optional<Link> next(const fs::path& root) {
+export std::optional<Link> next(const fs::path& root, bool capture) {
     const auto dir = root / "inbox";
     if (!fs::exists(dir)) return {};
+    std::optional<Link> first;
     for (const auto& e : fs::directory_iterator(dir)) {
         auto ext = e.path().extension();
-        if ((ext != ".url" && ext != ".capture") || !fs::is_regular_file(e.symlink_status())) continue;
+        if (ext != (capture ? ".capture" : ".url") || !fs::is_regular_file(e.symlink_status())) continue;
         std::error_code ec;
-        if (e.file_size(ec) > maxUrl + 241 || ec) continue;
+        if (e.file_size(ec) > maxUrl + 262 || ec) continue;
         if (ext == ".capture" && !Link{e.path(), {}}.live()) {
             fs::remove(e.path(), ec);
             continue;
         }
+        if (first && first->file < e.path()) continue;
         std::ifstream in(e.path(), std::ios::binary);
         std::string url{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         std::optional<std::string> suggestion;
+        std::uint64_t size = 0;
         auto split = url.find('\n');
         if (ext == ".capture" && split != std::string::npos) {
             suggestion = url.substr(split + 1);
             url.resize(split);
+            if (auto line = suggestion->find('\n'); line != std::string::npos) {
+                std::from_chars(suggestion->data() + line + 1, suggestion->data() + suggestion->size(), size);
+                suggestion->resize(line);
+            }
             if (!safeName(*suggestion)) suggestion->clear();
         }
-        if (valid(url)) return Link{e.path(), std::move(url), std::move(suggestion)};
+        if (valid(url)) first = Link{e.path(), std::move(url), std::move(suggestion), size};
     }
-    return {};
+    return first;
 }
 
 Json readFrame() {
@@ -135,7 +145,7 @@ Json captureDownload(const fs::path& root, const Json& request) {
     DesktopInstance::allowActivation(root);
     std::optional<std::string> name;
     if (request.value("verify", false)) name = request.value("name", std::string{});
-    auto offer = submit(root, request.at("link").get<std::string>(), true, name);
+    auto offer = submit(root, request.at("link").get<std::string>(), true, name, request.value("size", std::uint64_t{}));
     auto checking = fs::path(offer).replace_extension(".checking");
     auto taking = fs::path(offer).replace_extension(".taking");
     auto accepted = fs::path(offer).replace_extension(".accepted");
@@ -169,9 +179,16 @@ Json captureDownload(const fs::path& root, const Json& request) {
     return {{"status", fs::remove(accepted) ? "accepted" : "returned"}};
 }
 
-Json browserRequest(const fs::path& root, const Json& request) {
+Json browserRequest(const fs::path& root, const fs::path& program, const Json& request) {
     auto op = request.value("op", std::string("send"));
     if (op == "ping") return {{"protocol", 1}, {"running", DesktopInstance::running(root)}};
+    if ((op == "capture" || op == "send") && request.value("launch", false) &&
+        valid(request.at(op == "capture" ? "link" : "url").get<std::string>()) &&
+        !DesktopInstance::running(root) && desktop::launch(program, op == "capture")) {
+        auto deadline = std::chrono::steady_clock::now() + 8s;
+        while (!DesktopInstance::running(root) && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(80ms);
+    }
     // Use a distinct field so a v0.1.1 host cannot queue an unconfirmed capture.
     if (op == "capture") return captureDownload(root, request);
     if (op != "send") throw std::invalid_argument("Unknown operation");
@@ -184,12 +201,12 @@ Json browserRequest(const fs::path& root, const Json& request) {
     return {{"queued", true}};
 }
 
-export int nativeHost(const fs::path& root) {
+export int nativeHost(const fs::path& root, const fs::path& program) {
 #ifdef _WIN32
     _setmode(0, _O_BINARY);
     _setmode(1, _O_BINARY);
 #endif
-    try { writeFrame(browserRequest(root, readFrame())); }
+    try { writeFrame(browserRequest(root, program, readFrame())); }
     catch (const std::exception&) { writeFrame({{"queued", false}}); }
     return 0;
 }

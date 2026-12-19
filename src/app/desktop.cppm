@@ -12,6 +12,7 @@ module;
 #else
 #include <cerrno>
 #include <spawn.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -91,6 +92,21 @@ export Browser preferredBrowser() {
 }
 
 constexpr auto host = "io.github.farnaherry.rivulo";
+// Only add verified dashboard IDs. A draft ID can be authorized for review
+// without advertising a public install link before approval.
+constexpr std::string_view chromeId{}, edgeId{}, firefoxSlug{};
+constexpr bool storesLive[] = {false, false, false, false};
+export std::string storePage(Browser browser) {
+    if (!storesLive[static_cast<std::size_t>(browser)]) return {};
+    if (browser == Browser::firefox && !firefoxSlug.empty())
+        return "https://addons.mozilla.org/firefox/addon/" + std::string(firefoxSlug) + "/";
+    if (browser == Browser::edge && !edgeId.empty())
+        return "https://microsoftedge.microsoft.com/addons/detail/" + std::string(edgeId);
+    if ((browser == Browser::chrome || browser == Browser::chromium) && !chromeId.empty())
+        return "https://chromewebstore.google.com/detail/" + std::string(chromeId);
+    return {};
+}
+
 constexpr auto origin = "chrome-extension://dllnolbmaaleimcjeamjhaepbbbbiemd/";
 
 #ifdef _WIN32
@@ -131,6 +147,49 @@ bool start(std::vector<std::string> args) {
     return true;
 }
 #endif
+
+// Native messaging owns stdin/stdout and the browser can terminate its host
+// process group after a reply. The desktop must outlive that connection.
+export bool launch(const fs::path& program, bool capture) {
+#ifdef _WIN32
+    STARTUPINFOW si{sizeof(STARTUPINFOW)};
+    PROCESS_INFORMATION pi{};
+    auto command = L"\"" + program.wstring() + (capture ? L"\" --browser-capture" : L"\" --browser-open");
+    if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
+                        CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi))
+        return false;
+    AllowSetForegroundWindow(pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+#else
+    posix_spawn_file_actions_t io;
+    posix_spawnattr_t attr;
+    if (posix_spawn_file_actions_init(&io)) return false;
+    if (posix_spawnattr_init(&attr)) {
+        posix_spawn_file_actions_destroy(&io);
+        return false;
+    }
+    auto file = program.string();
+    std::string mode = capture ? "--browser-capture" : "--browser-open";
+    char* args[]{file.data(), mode.data(), nullptr};
+#ifdef __APPLE__
+    auto env = *_NSGetEnviron();
+#else
+    auto env = environ;
+#endif
+    pid_t pid;
+    bool ok = !posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP) &&
+              !posix_spawnattr_setpgroup(&attr, 0) &&
+              !posix_spawn_file_actions_addopen(&io, 0, "/dev/null", O_RDONLY, 0) &&
+              !posix_spawn_file_actions_addopen(&io, 1, "/dev/null", O_WRONLY, 0) &&
+              !posix_spawn_file_actions_adddup2(&io, 1, 2) &&
+              !posix_spawn(&pid, file.c_str(), &io, &attr, args, env);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&io);
+    return ok;
+#endif
+}
 
 // Only local paths supplied by the download service reach this worker.
 export bool showDownload(const fs::path& path, bool reveal, bool known) {
@@ -225,7 +284,16 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     doc["type"] = "stdio";
     doc["path"] = std::string(path.begin(), path.end());
     if (firefox) doc["allowed_extensions"] = nlohmann::json::array({"rivulo@farnaherry.github.io"});
-    else doc["allowed_origins"] = nlohmann::json::array({origin});
+    else {
+        auto allowed = nlohmann::json::array({origin});
+        for (auto id : {chromeId, edgeId}) {
+            if (id.empty()) continue;
+            if (id.size() != 32 || id.find_first_not_of("abcdefghijklmnop") != std::string::npos)
+                return {Result::error};
+            allowed.push_back("chrome-extension://" + std::string(id) + "/");
+        }
+        doc["allowed_origins"] = std::move(allowed);
+    }
 #ifdef _WIN32
     dest /= firefox ? "FirefoxNativeMessagingHosts" : "NativeMessagingHosts";
 #elif defined(__APPLE__)
@@ -251,9 +319,10 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     return {Result::error};
 }
 
-export bool openExtensions(Browser browser, const fs::path& binary) {
-    auto url = browser == Browser::firefox ? "about:debugging#/runtime/this-firefox" :
+export bool openExtensions(Browser browser, const fs::path& binary, bool store) {
+    std::string url = store ? storePage(browser) : browser == Browser::firefox ? "about:debugging#/runtime/this-firefox" :
                browser == Browser::edge ? "edge://extensions/" : "chrome://extensions/";
+    if (url.empty()) return false;
 #ifdef _WIN32
     return open(binary, fs::path(url).c_str());
 #elif defined(__APPLE__)

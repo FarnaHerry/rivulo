@@ -155,7 +155,7 @@ def build(site, folder, version, legacy):
         size = f"{mb:.1f} MB" if mb >= 1 else f"{mb*1024:.0f} KB"
         cards.append(f'<a class="file" href="downloads/v{version}/{name}" download>'
                      f'<span>{label}</span><small>{ext.upper()} · {size}</small></a>')
-    for name in ["index.html", "setup-repo.sh", "rivulo.repo"]:
+    for name in ["index.html", "privacy.html", "setup-repo.sh", "rivulo.repo"]:
         text = (ROOT / "website" / name).read_text()
         text = text.replace("@RPM_CONFIG@", (ROOT / "website/rivulo.repo").read_text().strip())
         for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version, "@CARDS@": "\n".join(cards)}.items():

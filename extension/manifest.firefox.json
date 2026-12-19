@@ -28,12 +28,21 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "rivulo@farnaherry.github.io",
-      "strict_min_version": "121.0",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
-          "none"
+          "browsingActivity",
+          "websiteContent",
+          "websiteActivity"
         ]
       }
     }
-  }
+  },
+  "optional_permissions": [
+    "webRequest",
+    "webRequestBlocking"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
 }

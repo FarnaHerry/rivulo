@@ -2,6 +2,36 @@ const api = globalThis.browser ?? chrome;
 const host = "io.github.farnaherry.rivulo";
 const message = key => api.i18n.getMessage(key);
 const pending = new Map();
+const capturing = new Set();
+const reviews = new Map();
+const held = new Map();
+const fallback = new Map();
+const once = api.storage.session ?? api.storage.local;
+
+function excluded(host, domains) {
+  const normalized = host.toLowerCase().replace(/\.$/, "");
+  return domains.some(d => normalized === d || normalized.endsWith("." + d));
+}
+
+// Serialize the read and removal of the single-use bypass even on concurrent downloads.
+let decisions = Promise.resolve();
+function eligible(item) {
+  const choice = decisions.then(async () => {
+    const {enabled, consent, domains = []} = await api.storage.local.get(["enabled", "consent", "domains"]);
+    if (!enabled || !consent) return false;
+    for (const url of [item.url, item.finalUrl, item.referrer].filter(Boolean)) {
+      try { if (excluded(new URL(url).hostname, domains)) return false; } catch { return false; }
+    }
+    if ((await once.get("skipNext")).skipNext) {
+      await once.remove("skipNext");
+      await report("skipped");
+      return false;
+    }
+    return true;
+  });
+  decisions = choice.catch(() => {});
+  return choice;
+}
 
 function validLink(link) {
   try {
@@ -27,7 +57,7 @@ async function report(status) {
 async function send(url) {
   let status = "error";
   try {
-    if (validLink(url) && (await api.runtime.sendNativeMessage(host, {url}))?.queued)
+    if (validLink(url) && (await api.runtime.sendNativeMessage(host, {url, launch: true}))?.queued)
       status = "queued";
   } catch { /* No host or the browser blocked access. */ }
   await report(status);
@@ -41,7 +71,8 @@ api.runtime.onInstalled.addListener(() => {
   });
 });
 
-api.contextMenus.onClicked.addListener(({menuItemId, linkUrl}) => {
+api.contextMenus.onClicked.addListener(({menuItemId, linkUrl}, tab) => {
+  if (tab?.incognito) return;
   if (menuItemId === "send" && linkUrl) void send(linkUrl);
 });
 
@@ -53,7 +84,7 @@ api.runtime.onMessage.addListener((request, sender, respond) => {
 
 // Keep the MV3 worker alive while the desktop asks for confirmation. Only
 // "accepted" authorizes cancellation. Older hosts cannot queue the link field.
-function review(item, link, name) {
+function review(item, link, name, size) {
   return new Promise(resolve => {
     const port = api.runtime.connectNative(host);
     const timer = setTimeout(() => finish("error"), 160000);
@@ -73,7 +104,8 @@ function review(item, link, name) {
       if (reply?.status === "verify") {
         try {
           const active = await current(item.id);
-          const holding = !!active && active.danger === "safe" && (active.finalUrl || active.url) === link;
+          const holding = typeof item.id === "string" ? held.get(item.id) === item :
+            !!active && active.danger === "safe" && (active.finalUrl || active.url) === link;
           port.postMessage({holding});
         } catch { finish("error"); }
         return;
@@ -81,7 +113,8 @@ function review(item, link, name) {
       if (["accepted", "returned", "offline"].includes(reply?.status)) finish(reply.status);
       else finish(reply?.queued === false ? "legacy" : "error");
     });
-    try { port.postMessage({op: "capture", link, name, verify: true}); }
+    try { port.postMessage({op: "capture", link, name, verify: true, launch: true,
+      size: Number.isSafeInteger(size) && size > 0 ? size : 0}); }
     catch { finish("error"); }
   });
 }
@@ -93,11 +126,37 @@ api.downloads.onChanged.addListener(delta => {
 });
 
 async function current(id) {
+  if (typeof id === "string") return held.get(id);
   const [item] = await api.downloads.search({id});
   return item?.state === "in_progress" && item.paused ? item : null;
 }
 
+// Coalesce a double click only while the first decision is pending. Never
+// retain URLs in storage or merge different query strings, sources or sizes.
+async function decide(item, link, name, size) {
+  const key = JSON.stringify([item.url, link, item.referrer, name, size]);
+  const previous = reviews.get(key);
+  if (previous && Date.now() - previous.start <= 1500) {
+    const result = await previous.answer;
+    return result === "accepted" ? "accepted" : "returned";
+  }
+  const entry = {start: Date.now(), answer: review(item, link, name, size)};
+  reviews.set(key, entry);
+  try { return await entry.answer; }
+  finally { if (reviews.get(key) === entry) reviews.delete(key); }
+}
+
 async function capture(item) {
+  if (capturing.has(item.id)) return;
+  capturing.add(item.id);
+  try { await captureOnce(item); } finally { capturing.delete(item.id); }
+}
+
+function pageSave(mime) {
+  return /^(text\/html|application\/xhtml\+xml|multipart\/related)(;|$)/i.test(mime || "");
+}
+
+async function captureOnce(item) {
   const link = item.finalUrl || item.url;
   if (item.state !== "in_progress" || item.paused || item.incognito || item.byExtensionId ||
       item.danger !== "safe" || !validLink(item.url) || !validLink(link)) return;
@@ -105,17 +164,16 @@ async function capture(item) {
   let paused = false;
   let status = "error";
   try {
-    const {enabled = true} = await api.storage.local.get("enabled");
-    if (!enabled) return;
+    if (pageSave(item.mime) || consumeFallback(link) || !await eligible(item)) return;
     await api.downloads.pause(id);
     paused = true;
     const active = await current(id);
     if (!active) return;
-    if (active.danger === "safe") {
+    if (active.danger === "safe" && !pageSave(active.mime) && (active.finalUrl || active.url) === link) {
       void report("waiting");
       // The native host only receives a leaf name, never the browser's download directory.
       const name = (item.filename || active.filename || "").split(/[\\/]/).pop();
-      status = await review(item, link, name);
+      status = await decide(item, link, name, active.totalBytes > 0 ? active.totalBytes : item.fileSize);
     } else status = "returned";
   } catch {
     // A small download may already have finished, or the host may be missing.
@@ -130,6 +188,73 @@ async function capture(item) {
     status = status === "accepted" ? "cancelFailed" : "resumeFailed";
   }
   await report(status);
+}
+
+// If Firefox releases a held response, its subsequent onCreated event must
+// not open another dialog or consume another single-use bypass.
+function consumeFallback(link) {
+  const set = fallback.get(link);
+  if (!set?.size) return false;
+  set.delete(set.values().next().value);
+  if (!set.size) fallback.delete(link);
+  return true;
+}
+
+function releaseResponse(link, id) {
+  if (!fallback.has(link)) fallback.set(link, new Set());
+  const set = fallback.get(link);
+  set.add(id);
+  setTimeout(() => {
+    set.delete(id);
+    if (set.size === 0 && fallback.get(link) === set) fallback.delete(link);
+  }, 15000);
+  return {};
+}
+
+function attachmentName(header) {
+  const encoded = /;\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(header);
+  if (encoded) {
+    try { return decodeURIComponent(encoded[1].trim()); } catch { /* use plain filename */ }
+  }
+  const plain = /;\s*filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(header);
+  return (plain?.[1] || plain?.[2] || "").trim();
+}
+
+async function holdAttachment(details) {
+  const {url, requestId, method, statusCode, incognito, responseHeaders = []} = details;
+  if (incognito || statusCode !== 200 || !validLink(url)) return {};
+  const header = name => responseHeaders.find(h => h.name.toLowerCase() === name)?.value || "";
+  const disposition = header("content-disposition");
+  if (!/^attachment(?:;|$)/i.test(disposition.trim())) return {};
+  if (method !== "GET" || pageSave(header("content-type"))) return releaseResponse(url, requestId);
+  const id = "http-" + requestId;
+  const item = {url, id, referrer: details.originUrl};
+  held.set(id, item);
+  let status = "returned";
+  try {
+    if (!await eligible(item) || !held.has(id)) return releaseResponse(url, id);
+    const name = attachmentName(disposition).split(/[\\/]/).pop();
+    void report("waiting");
+    status = await decide(item, url, name, Number(header("content-length")));
+  } catch { status = "error"; }
+  finally { held.delete(id); }
+  void report(status);
+  return status === "accepted" ? {cancel: true} : releaseResponse(url, id);
+}
+
+function responseEnded({requestId}) {
+  const id = "http-" + requestId;
+  held.delete(id);
+  pending.get(id)?.("returned");
+}
+
+// Firefox only. Host access is granted for individual HTTPS sites in the popup.
+function listenForAttachments() {
+  const web = api.webRequest;
+  if (!web?.onHeadersReceived || web.onHeadersReceived.hasListener(holdAttachment)) return;
+  const filter = {urls: ["https://*/*"], types: ["main_frame"]};
+  web.onHeadersReceived.addListener(holdAttachment, filter, ["blocking", "responseHeaders"]);
+  web.onErrorOccurred.addListener(responseEnded, filter);
 }
 
 if (api.downloads.onDeterminingFilename) {
@@ -149,4 +274,12 @@ if (api.downloads.onDeterminingFilename) {
   });
 } else {
   api.downloads.onCreated.addListener(item => { void capture(item); });
+  if (api.permissions) {
+    api.permissions.onAdded.addListener(() => { void attachIfAllowed(); });
+    function attachIfAllowed() {
+      return api.permissions.contains({permissions: ["webRequest", "webRequestBlocking"]})
+        .then(ok => { if (ok) listenForAttachments(); });
+    }
+    void attachIfAllowed();
+  }
 }

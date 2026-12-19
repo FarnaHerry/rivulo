@@ -78,10 +78,18 @@ jobs:
       - name: Exercise download capture in an isolated Chrome for Testing profile
         if: runner.os == 'Linux'
         run: |
+          node tests/extension.cjs
+          python scripts/package.py --store
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
           export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
           node "$NODE_PATH/playwright-core/cli.js" install chromium --no-shell
           dbus-run-session -- xvfb-run -a node tests/browser_smoke.cjs target/*/*/bin/rivulo
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: rivulo-store-drafts
+          path: target/store/*
+          if-no-files-found: error
       - name: Verify desktop bundles
         if: runner.os != 'Linux'
         run: python scripts/package.py

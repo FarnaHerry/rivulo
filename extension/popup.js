@@ -25,19 +25,115 @@ async function check() {
 
 field("check").onclick = check;
 const toggle = field("enabled");
-api.storage.local.get(["enabled", "lastStatus"]).then(({enabled = true, lastStatus}) => {
-  toggle.checked = enabled;
+const skip = field("skip");
+const once = api.storage.session ?? api.storage.local;
+const firefox = !!api.runtime.getManifest().browser_specific_settings?.gecko;
+let domains = [];
+let bypass = false;
+
+function drawSkip() {
+  skip.disabled = !toggle.checked;
+  skip.setAttribute("aria-pressed", String(bypass));
+  skip.textContent = message(bypass ? "undoSkip" : "skip");
+}
+
+async function load() {
+  const prefs = await api.storage.local.get(["enabled", "consent", "lastStatus", "domains"]);
+  toggle.checked = !!(prefs.enabled && prefs.consent);
   toggle.disabled = false;
-  result(lastStatus);
-});
+  result(prefs.lastStatus);
+  domains = prefs.domains || [];
+  bypass = !!(await once.get("skipNext")).skipNext;
+  drawSkip();
+  await drawSites();
+}
+
 toggle.onchange = async () => {
-  try { await api.storage.local.set({enabled: toggle.checked}); }
-  catch { toggle.checked = !toggle.checked; result("saveFailed"); }
+  try {
+    await api.storage.local.set({enabled: toggle.checked, consent: toggle.checked});
+    await once.remove("skipNext");
+    bypass = false;
+    drawSkip();
+    result("");
+  } catch { toggle.checked = !toggle.checked; result("saveFailed"); }
+};
+
+skip.onclick = async () => {
+  try { await once.set({skipNext: !bypass}); }
+  catch { result("saveFailed"); }
 };
 api.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.lastStatus) result(changes.lastStatus.newValue);
+  if (changes.skipNext) {
+    bypass = !!changes.skipNext.newValue;
+    drawSkip();
+  }
 });
-document.querySelector("form").onsubmit = async event => {
+
+function domain(value) {
+  const raw = value.trim();
+  if (!raw || /[\\\s*@]/.test(raw)) throw Error();
+  const url = new URL(raw.includes("://") ? raw : "https://" + raw);
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!/^https?:$/.test(url.protocol) || !host || host.startsWith(".") || host.includes("..")) throw Error();
+  return host;
+}
+
+function list(id, items, remove) {
+  const container = field(id);
+  container.replaceChildren();
+  for (const item of items) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.textContent = message("remove");
+    button.onclick = async () => {
+      try { await remove(item); await drawSites(); }
+      catch { result("saveFailed"); }
+    };
+    li.append(item, button);
+    container.append(li);
+  }
+}
+
+async function saveDomains(next) {
+  await api.storage.local.set({domains: next});
+  domains = next;
+}
+
+async function drawSites() {
+  list("domains", domains, host => saveDomains(domains.filter(d => d !== host)));
+  if (!firefox) return;
+  field("early").hidden = false;
+  const {origins = []} = await api.permissions.getAll();
+  list("sites", origins.filter(o => o.startsWith("https://")).map(o => new URL(o).hostname),
+    host => api.permissions.remove({origins: ["https://" + host + "/*"]}));
+}
+
+for (const id of ["exclude", "allow"]) {
+  const form = field(id);
+  const input = form.querySelector("input");
+  input.setAttribute("aria-label", message(id === "allow" ? "early" : "rules"));
+  form.onsubmit = async event => {
+    event.preventDefault();
+    let host;
+    try { host = domain(input.value); }
+    catch { return result("invalidSite"); }
+    try {
+      if (id === "exclude") await saveDomains([...new Set([...domains, host])]);
+      else {
+        const ok = await api.permissions.request({
+          permissions: ["webRequest", "webRequestBlocking"], origins: ["https://" + host + "/*"]
+        });
+        if (!ok) return result("denied");
+      }
+      input.value = "";
+      result("");
+      await drawSites();
+    } catch { result("saveFailed"); }
+  };
+}
+load().catch(() => result("saveFailed"));
+field("manual").onsubmit = async event => {
   event.preventDefault();
   const input = field("url");
   field("send").disabled = true;

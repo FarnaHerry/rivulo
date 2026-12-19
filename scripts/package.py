@@ -240,25 +240,39 @@ def linux(tmp):
         env=dict(os.environ, RIVULO_STATE_DIR=str(tmp / "state")), timeout=45)
 
 
-def extensions():
+def extensions(folder=DIST, store=False):
     source = ROOT / "extension"
     for kind, manifest in [("browser", "manifest.json"), ("firefox", "manifest.firefox.json")]:
         if json.loads((source / manifest).read_text("utf8"))["version"] != VERSION:
             raise ValueError(f"{manifest} version must match mcpp.toml")
-        archive = DIST / f"Rivulo-{VERSION}-{kind}-extension.zip"
+        data = (source / manifest).read_bytes()
+        if store and kind == "browser":
+            # The store signs the item. Its ID can differ from the unpacked build.
+            doc = json.loads(data)
+            doc.pop("key", None)
+            data = (json.dumps(doc, indent=2) + "\n").encode()
+        archive = folder / f"Rivulo-{VERSION}-{kind}-extension.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
-            z.write(source / manifest, "manifest.json")
+            z.writestr("manifest.json", data)
             for file in sorted(source.rglob("*")):
                 if file.is_file() and not file.name.startswith("manifest.") and file.suffix in {
                         ".js", ".css", ".html", ".png", ".json"}:
                     z.write(file, file.relative_to(source))
         with zipfile.ZipFile(archive) as z:
             assert z.testzip() is None
-            assert z.read("manifest.json") == (source / manifest).read_bytes()
+            assert z.read("manifest.json") == data
             assert {"popup.html", "popup.js", "popup.css", "background.js"} <= set(z.namelist())
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--store"]:
+        folder = ROOT / "target/store"
+        folder.mkdir(parents=True, exist_ok=True)
+        extensions(folder, store=True)
+        for source in ["docs/extension-stores.md", "extension/icon128.png", "website/privacy.html"]:
+            shutil.copyfile(ROOT / source, folder / Path(source).name)
+        print(folder)
+        sys.exit(0)
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rivulo-") as work:
         (windows if WINDOWS else macos if MAC else linux)(Path(work).resolve())

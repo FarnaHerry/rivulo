@@ -22,8 +22,10 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 ## 桌面回归
 
 - 分别在独立构建目录运行 Debug 和 Release。每次用临时状态目录启动两个桌面进程，检查 Debug 的第二个数据库和 Release 的窗口唤回。验证轻量模式时用本地测试源，收起窗口后再启动 Release，核对进度与最终文件。
-- 浏览器测试使用原生消息的模拟输入，不改本机注册表或浏览器配置。Linux CI 用隔离的 Chrome for Testing 验证普通文件、小文件、文件名、暂停复核和取消或恢复。打包时核对 Chromium 与 Firefox 清单及各图标文件。
-- Linux CI 的 tests/browser_smoke.cjs 在临时 HOME 和独立 Chrome for Testing 配置中使用本地 HTTP 服务及真实原生宿主，模拟桌面接收或退回。检测弹窗、暂停、取消、继续、关闭接管和手动发送。
+- 浏览器测试使用原生消息的模拟输入，不改本机注册表或浏览器配置。本地运行 `node tests/extension.cjs`，覆盖连续点击、跳过、网站规则和 Firefox 退回。打包时核对 Chromium 与 Firefox 清单及各图标文件。
+- Linux CI 的 tests/browser_smoke.cjs 在临时 HOME 和独立 Chrome for Testing 配置中使用本地 HTTP 服务及真实原生宿主，模拟桌面接收或退回。检测弹窗、暂停、取消、继续、关闭接管、网站排除、单次跳过和手动发送。
+
+- 商店材料用 `python scripts/package.py --store`，按 docs/extension-stores.md 核对权限、签名 ID、隐私页和 ZIP 文件。授予前不要宣称已上架。
 
 ## 发行验证
 
