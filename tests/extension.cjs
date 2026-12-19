@@ -189,14 +189,22 @@ async function main() {
   ff.ports[2].onMessage.fire({status:"returned"});
   await tick();
   assert.deepEqual(ff.calls,["pause8","resume8"]);
+  ff.create(17);
+  await new Promise(resolve=>setTimeout(resolve,150));
+  ff.ports.at(-1).onMessage.fire({status:"cancelled"});
+  await tick();
+  assert.deepEqual(ff.calls.slice(-3),["pause17","cancel17","erase17"]);
   ff.api.runtime.sendNativeMessage=async()=>{throw Error("no host")};
   ff.create(9);
   await tick();
-  assert.deepEqual(ff.calls,["pause8","resume8"]);
+  assert.equal(ff.calls.at(-1),"erase17");
   const cancel=headers.fire({...response,requestId:"d"});
   await tick();
   ff.ports.at(-1).onMessage.fire({status:"cancelled"});
   assert.equal((await cancel).cancel,true);
   console.log("Extension handoff, filters, bypass, duplicate and Firefox fallback checks passed");
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+// The worker's long timeouts are unref'ed. Keep Node running across cleanup
+// polls and fail if a mocked browser event never completes the handoff.
+const deadline = setTimeout(() => { throw Error("Extension test timed out"); }, 15000);
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>clearTimeout(deadline));
