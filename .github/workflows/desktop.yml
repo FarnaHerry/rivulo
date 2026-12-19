@@ -75,6 +75,13 @@ jobs:
         env:
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
+      - name: Exercise download capture in an isolated Chrome for Testing profile
+        if: runner.os == 'Linux'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install chromium --no-shell
+          dbus-run-session -- xvfb-run -a node tests/browser_smoke.cjs target/*/*/bin/rivulo
       - name: Ensure NSIS is available
         if: runner.os == 'Windows'
         run: |

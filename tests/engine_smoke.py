@@ -145,7 +145,20 @@ class EngineTest(unittest.TestCase):
                       data=len(data).to_bytes(4, sys.byteorder) + data)
         self.assertEqual(int.from_bytes(result[:4], sys.byteorder), len(result) - 4)
         self.assertTrue(json.loads(result[4:])["queued"])
+        def native(message):
+            payload = json.dumps(message).encode()
+            frame = send(origin, data=len(payload).to_bytes(4, sys.byteorder) + payload)
+            return json.loads(frame[4:])
+        self.assertEqual(native({"op": "ping"}), {"protocol": 1, "running": False})
+        self.assertEqual(native({"op": "capture", "link": self.base + "/offline"}), {"status": "offline"})
+        self.assertFalse(native({"op": "unknown", "url": self.base + "/unknown"})["queued"])
         firefox = json.loads((ROOT / "extension/manifest.firefox.json").read_text("utf8"))
+        for variant in [manifest, firefox]:
+            self.assertEqual(variant["action"]["default_popup"], "popup.html")
+            self.assertEqual(set(variant["permissions"]), {"nativeMessaging", "contextMenus", "downloads", "storage"})
+            for name in ["popup.html", "popup.css", "popup.js", "background.js"]:
+                self.assertTrue((ROOT / "extension" / name).is_file())
+                self.assertIn('"' + name + '"', (ROOT / "src/app/desktop.cppm").read_text("utf8"))
         self.assertEqual(firefox["icons"], manifest["icons"])
         self.assertEqual(firefox["background"]["scripts"], [manifest["background"]["service_worker"]])
         addon_id = firefox["browser_specific_settings"]["gecko"]["id"]

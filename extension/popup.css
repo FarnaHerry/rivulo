@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f1f6fd; --card: white; --text: #10223c; --muted: #4b6079;
+  --accent: #0666bc; --on-accent: white; --line: #c8d6e5; --alert: #ad3b17;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1624; --card: #19263a; --text: #f0f6ff; --muted: #b9c9dd;
+    --accent: #73c7ff; --on-accent: #082238; --line: #435571; --alert: #ffb494;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; width: 344px; padding: 16px; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif }
+header, label { display: flex; align-items: center; gap: 10px }
+header div { flex: 1 }
+strong { font-size: 18px }
+main, form { display: grid; gap: 12px }
+main { margin-top: 16px }
+section, form { padding: 14px; background: var(--card); border-radius: 14px }
+p, output, #connection { font-size: 13px; color: var(--muted); margin: 6px 0 0 }
+#connection { margin: 0 }
+#connection[data-ready=true] { color: var(--accent) }
+#connection[data-ready=false] { color: var(--alert) }
+output { margin: 0 4px }
+output:empty { display: none }
+label { justify-content: space-between; font-weight: 600 }
+label[for=enabled], button, input[type=checkbox] { cursor: pointer }
+button, input { margin: 0; font: inherit; border-radius: 8px; padding: 9px 12px; border: none }
+button { color: var(--on-accent); background: var(--accent); font-weight: 600 }
+#check { background: var(--card); color: var(--accent); font-size: 13px }
+button:disabled { opacity: .6 }
+button:hover { filter: brightness(.94) }
+input[type=url] { width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--text) }
+input[type=checkbox] { appearance: none; width: 38px; height: 22px; border-radius: 20px; padding: 3px; background: #748499 }
+input:checked { background: var(--accent) }
+input[type=checkbox]::before { content: ""; display: block; background: white; border-radius: 50%; width: 16px; height: 16px }
+input:checked::before { transform: translateX(16px); background: var(--on-accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rivulo</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="icon48.png" width="38" height="38" alt="">
+    <div><strong>Rivulo</strong><div id="connection" role="status" data-text="checking"></div></div>
+    <button id="check" data-text="check"></button>
+  </header>
+  <main>
+    <section>
+      <label for="enabled"><b data-text="capture"></b><input id="enabled" type="checkbox" role="switch" disabled></label>
+      <p data-text="hint"></p>
+    </section>
+    <form>
+      <label for="url" data-text="manual"></label>
+      <input id="url" type="url" autocomplete="off" placeholder="https://" required>
+      <button id="send" data-text="send"></button>
+    </form>
+    <output id="result" aria-live="polite"></output>
+  </main>
+</body>
+</html>

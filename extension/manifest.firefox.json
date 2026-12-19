@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rivulo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "default_locale": "en",
   "description": "__MSG_description__",
   "icons": {
@@ -12,7 +12,9 @@
   },
   "permissions": [
     "contextMenus",
-    "nativeMessaging"
+    "nativeMessaging",
+    "downloads",
+    "storage"
   ],
   "background": {
     "scripts": [
@@ -20,7 +22,8 @@
     ]
   },
   "action": {
-    "default_title": "Rivulo"
+    "default_title": "Rivulo",
+    "default_popup": "popup.html"
   },
   "browser_specific_settings": {
     "gecko": {

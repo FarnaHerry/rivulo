@@ -46,6 +46,24 @@ export class DesktopInstance {
 
 public:
     fs::path root;
+    // Native messaging must not start a second UI or redirect links to a debug slot.
+    static bool running(const fs::path& primary) {
+        auto file = primary / "desktop.lock";
+#ifdef _WIN32
+        HANDLE probe = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (probe == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+        CloseHandle(probe);
+        return false;
+#else
+        int fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return false;
+        bool locked = flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+        close(fd);
+        return locked;
+#endif
+    }
+
     explicit DesktopInstance(const fs::path& primary) {
         if (acquire(primary)) {
             root = primary;

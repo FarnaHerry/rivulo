@@ -6,11 +6,13 @@ module;
 export module rivulo.inbox;
 
 import std;
+import rivulo.instance;
 import nlohmann.json;
 
 namespace rivulo::inbox {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+using namespace std::chrono_literals;
 constexpr std::size_t maxUrl = 16384;
 
 bool valid(const std::string& url) {
@@ -20,7 +22,7 @@ bool valid(const std::string& url) {
 
 // External clients can only propose HTTP(S) links, never select a path or
 // pass engine options. The desktop user reviews each request before download.
-export void submit(const fs::path& root, const std::string& url) {
+export fs::path submit(const fs::path& root, const std::string& url, bool capture = false) {
     if (!valid(url)) throw std::invalid_argument("Expected an HTTP(S) link");
     auto dir = root / "inbox";
     fs::create_directories(dir);
@@ -31,25 +33,87 @@ export void submit(const fs::path& root, const std::string& url) {
     out << url;
     out.close();
     if (!out) throw std::runtime_error("Failed to queue link");
-    fs::rename(tmp, dir / (key + ".url"));
+    auto file = dir / (key + (capture ? ".capture" : ".url"));
+    fs::rename(tmp, file);
+    return file;
 }
 
 export struct Link {
     fs::path file;
     std::string url;
+
+    bool capture() const { return file.extension() == ".capture"; }
+    bool live() const {
+        std::error_code ec;
+        auto modified = fs::last_write_time(file, ec);
+        return !ec && fs::file_time_type::clock::now() - modified < 6s;
+    }
+
+    // Claim atomically against the native host's timeout before creating a task.
+    void claim() const {
+        if (!live()) throw std::runtime_error("Browser request expired");
+        fs::rename(file, fs::path(file).replace_extension(".taking"));
+    }
+    void finish(bool accepted) const {
+        auto taking = fs::path(file).replace_extension(".taking");
+        if (accepted) fs::rename(taking, fs::path(file).replace_extension(".accepted"));
+        else fs::remove(taking);
+    }
 };
 
 export std::optional<Link> next(const fs::path& root) {
     const auto dir = root / "inbox";
     if (!fs::exists(dir)) return {};
     for (const auto& e : fs::directory_iterator(dir)) {
-        if (e.path().extension() != ".url" || !fs::is_regular_file(e.symlink_status()) ||
-            e.file_size() > maxUrl) continue;
+        auto ext = e.path().extension();
+        if ((ext != ".url" && ext != ".capture") || !fs::is_regular_file(e.symlink_status())) continue;
+        std::error_code ec;
+        if (e.file_size(ec) > maxUrl || ec) continue;
+        if (ext == ".capture" && !Link{e.path(), {}}.live()) {
+            fs::remove(e.path(), ec);
+            continue;
+        }
         std::ifstream in(e.path(), std::ios::binary);
         std::string url{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         if (valid(url)) return Link{e.path(), std::move(url)};
     }
     return {};
+}
+
+// A browser download is only cancelled after the UI has confirmed it and
+// the engine has taken it. A closed desktop or expired offer means resume.
+Json captureDownload(const fs::path& root, const std::string& url) {
+    if (!DesktopInstance::running(root)) return {{"status", "offline"}};
+    auto offer = submit(root, url, true);
+    auto taking = fs::path(offer).replace_extension(".taking");
+    auto accepted = fs::path(offer).replace_extension(".accepted");
+    auto limit = std::chrono::steady_clock::now() + 120s;
+    while (fs::exists(offer)) {
+        if (std::chrono::steady_clock::now() >= limit || !DesktopInstance::running(root)) {
+            if (fs::remove(offer)) return {{"status", "returned"}};
+            break;
+        }
+        std::error_code ec;
+        fs::last_write_time(offer, fs::file_time_type::clock::now(), ec);
+        std::this_thread::sleep_for(400ms);
+    }
+    // Once claimed, give the engine time to reply even at the review deadline.
+    auto launched = std::chrono::steady_clock::now() + 30s;
+    while (fs::exists(taking) && std::chrono::steady_clock::now() < launched)
+        std::this_thread::sleep_for(100ms);
+    return {{"status", fs::remove(accepted) ? "accepted" : "returned"}};
+}
+
+Json browserRequest(const fs::path& root, const Json& request) {
+    auto op = request.value("op", std::string("send"));
+    if (op == "ping") return {{"protocol", 1}, {"running", DesktopInstance::running(root)}};
+    // Use a distinct field so a v0.1.1 host cannot queue an unconfirmed capture.
+    if (op == "capture") return captureDownload(root, request.at("link").get<std::string>());
+    if (op != "send") throw std::invalid_argument("Unknown operation");
+    submit(root, request.at("url").get<std::string>());
+    std::error_code ec;
+    if (DesktopInstance::running(root)) fs::create_directory(root / "activate-window", ec);
+    return {{"queued", true}};
 }
 
 export int nativeHost(const fs::path& root) {
@@ -63,8 +127,7 @@ export int nativeHost(const fs::path& root) {
     if (!std::cin.read(input.data(), length)) return 1;
     std::string reply;
     try {
-        submit(root, Json::parse(input).at("url").get<std::string>());
-        reply = R"({"queued":true})";
+        reply = browserRequest(root, Json::parse(input)).dump();
     } catch (const std::exception&) { reply = R"({"queued":false})"; }
     length = static_cast<std::uint32_t>(reply.size());
     std::cout.write(reinterpret_cast<char*>(&length), sizeof(length)) << reply << std::flush;

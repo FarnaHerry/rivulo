@@ -1,6 +1,7 @@
 """Register the unpacked Chromium extension for the invoking user, on request."""
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -15,14 +16,13 @@ if not re.fullmatch("[a-p]{32}", args.extension_id) or not args.executable.is_fi
     parser.error("Expected the Rivulo executable and a Chromium extension ID")
 if sys.platform == "win32":
     import winreg
-    import os
     dest = Path(os.environ["LOCALAPPDATA"]) / "Rivulo"
 elif sys.platform == "darwin":
     product = {"chrome": "Google/Chrome", "edge": "Microsoft Edge", "chromium": "Chromium"}
     dest = Path.home() / "Library/Application Support" / product[args.browser]
 else:
     product = {"chrome": "google-chrome", "edge": "microsoft-edge", "chromium": "chromium"}
-    dest = Path.home() / ".config" / product[args.browser]
+    dest = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / product[args.browser]
 dest = dest / "NativeMessagingHosts"
 dest.mkdir(parents=True, exist_ok=True)
 manifest = dest / (NAME + ".json")

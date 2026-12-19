@@ -1,6 +1,22 @@
 {
-  "description": { "message": "Send a link to Rivulo for review before downloading." },
+  "description": { "message": "Review browser downloads and send HTTP(S) links to Rivulo." },
   "send": { "message": "Send link to Rivulo" },
-  "queued": { "message": "Review the download in Rivulo" },
-  "error": { "message": "Check Rivulo's native host registration" }
+  "queued": { "message": "Link queued. Review it in Rivulo." },
+  "error": { "message": "Could not reach Rivulo. Check Quick install in desktop settings." },
+  "checking": { "message": "Checking connection…" },
+  "check": { "message": "Check" },
+  "ready": { "message": "Connected to desktop" },
+  "offline": { "message": "Open Rivulo to capture downloads" },
+  "legacy": { "message": "Update Rivulo and run Quick install again" },
+  "missing": { "message": "Host unavailable. Run Quick install in Rivulo settings." },
+  "capture": { "message": "Capture downloads" },
+  "hint": { "message": "New HTTP(S) downloads pause for up to 2 minutes while you confirm in Rivulo. Private downloads stay in the browser." },
+  "manual": { "message": "Send a download link" },
+  "waiting": { "message": "Waiting for desktop confirmation…" },
+  "accepted": { "message": "Rivulo took over the download." },
+  "returned": { "message": "Download left with the browser." },
+  "resumeFailed": { "message": "Check the paused download in your browser." },
+  "cancelFailed": { "message": "Rivulo accepted. Check the original download in your browser." },
+  "invalid": { "message": "Enter an HTTP(S) URL without credentials." },
+  "saveFailed": { "message": "Could not save the setting." }
 }

@@ -25,6 +25,7 @@ export struct Change {
     std::uint64_t forgotten = 0;
     std::string error;
     std::string proposed;
+    fs::path capture;
     std::optional<Preferences> preferences;
     bool saveFailed = false;
     bool activate = false;
@@ -52,8 +53,8 @@ export class DownloadService {
     std::optional<inbox::Link> proposal_;
     std::jthread worker_;
 
-    void acknowledge(const std::string& url) {
-        if (!proposal_ || proposal_->url != url) return;
+    void acknowledge(const std::string& url, const fs::path& capture) {
+        if (!proposal_ || proposal_->url != url || (!capture.empty() && proposal_->file != capture)) return;
         fs::remove(proposal_->file);
         proposal_.reset();
     }
@@ -266,10 +267,15 @@ export class DownloadService {
                 if (fs::is_directory(fs::symlink_status(request, ec)) && fs::remove(request, ec))
                     sink_({.activate = true});
             }
+            if (proposal_ && proposal_->capture() && !proposal_->live()) {
+                sink_({.capture = proposal_->file});
+                proposal_.reset();
+            }
             if (listen_ && !inboxFailed_ && !proposal_) {
                 try {
                     proposal_ = inbox::next(root_);
-                    if (proposal_) sink_({.proposed = proposal_->url});
+                    if (proposal_) sink_({.proposed = proposal_->url,
+                        .capture = proposal_->capture() ? proposal_->file : fs::path{}});
                 } catch (const std::exception&) {
                     inboxFailed_ = true;
                     sink_({.error = "Unable to read link inbox"});
@@ -331,35 +337,44 @@ public:
         });
     }
 
-    void dismiss(std::string url) {
-        post([this, url = std::move(url)] { acknowledge(url); });
+    void dismiss(std::string url, fs::path capture = {}) {
+        post([this, url = std::move(url), capture] { acknowledge(url, capture); });
     }
 
-    void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}) {
-        post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed]() mutable {
-            auto retry = std::exchange(proposal_, std::nullopt);
-            if (reviewed.empty()) proposal_ = std::move(retry);
-            auto dest = fs::absolute(path).lexically_normal();
-            options.try_emplace("split", std::to_string(prefs_.connections));
-            for (const auto& [id, row] : tasks_)
-                if (row.active() && row.path == dest)
-                    throw std::runtime_error("Destination is already in use");
-            if (listen_) {
-                options.try_emplace("max-tries", std::to_string(prefs_.tries));
-                options.try_emplace("retry-wait", std::to_string(prefs_.retryWait));
-                options.try_emplace("timeout", std::to_string(prefs_.timeout));
-                options.try_emplace("min-split-size", std::to_string(prefs_.splitMiB) + "M");
-                options.try_emplace("bt-max-peers", std::to_string(prefs_.peers));
+    void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}, fs::path capture = {}) {
+        post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed, capture]() mutable {
+            if (!capture.empty() && (!proposal_ || proposal_->file != capture || proposal_->url != reviewed))
+                throw std::runtime_error("Browser request expired");
+            auto retry = reviewed.empty() ? std::nullopt : std::exchange(proposal_, std::nullopt);
+            if (!capture.empty()) retry->claim();
+            try {
+                auto dest = fs::absolute(path).lexically_normal();
+                options.try_emplace("split", std::to_string(prefs_.connections));
+                for (const auto& [id, row] : tasks_)
+                    if (row.active() && row.path == dest)
+                        throw std::runtime_error("Destination is already in use");
+                if (listen_) {
+                    options.try_emplace("max-tries", std::to_string(prefs_.tries));
+                    options.try_emplace("retry-wait", std::to_string(prefs_.retryWait));
+                    options.try_emplace("timeout", std::to_string(prefs_.timeout));
+                    options.try_emplace("min-split-size", std::to_string(prefs_.splitMiB) + "M");
+                    options.try_emplace("bt-max-peers", std::to_string(prefs_.peers));
+                }
+                Download row{0, url, dest};
+                row.options = options;
+                row.id = store_->insert(row);
+                if (capture.empty() && retry && retry->url == reviewed) {
+                    std::error_code ec;
+                    fs::remove(retry->file, ec);
+                    if (ec) sink_({.error = "Could not dismiss inbox entry"});
+                }
+                auto& task = tasks_.emplace(row.id, std::move(row)).first->second;
+                launch(task);
+                if (!capture.empty()) retry->finish(url == reviewed && task.status.state != State::failed);
+            } catch (...) {
+                if (!capture.empty()) retry->finish(false);
+                throw;
             }
-            Download row{0, url, dest};
-            row.options = options;
-            row.id = store_->insert(row);
-            if (!reviewed.empty() && retry && retry->url == reviewed) {
-                std::error_code ec;
-                fs::remove(retry->file, ec);
-                if (ec) sink_({.error = "Could not dismiss inbox entry"});
-            }
-            launch(tasks_.emplace(row.id, std::move(row)).first->second);
         });
     }
 

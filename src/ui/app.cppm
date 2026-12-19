@@ -88,8 +88,13 @@ struct Model {
   huxerui::State<std::size_t> browser{static_cast<std::size_t>(startup.browser)};
   huxerui::State<desktop::Installation> installation{desktop::Installation{}};
 
-  void leaveForm() {
-    if (!reviewing.empty()) proposed = std::exchange(reviewing, {});
+  fs::path capture;
+  void leaveForm(bool ignore = false) {
+    if (!reviewing.empty()) {
+      if (ignore || !capture.empty())
+        service->dismiss(std::exchange(reviewing, {}), std::exchange(capture, {}));
+      else proposed = std::exchange(reviewing, {});
+    }
     adding = false;
     error = std::string{};
   }
@@ -329,9 +334,9 @@ View NewTask(ModelPtr model) {
       Theme(ThemeDefinition{}.Set(ButtonStyle{
           .background = c.background, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),
-        Button(model->reviewing.empty() ? UseString(msg::cancel) : UseString(msg::ignore)).OnClick([model] {
-          if (!model->reviewing.empty()) service->dismiss(std::exchange(model->reviewing, {}));
-          model->leaveForm();
+        Button(UseString(model->reviewing.empty() ? msg::cancel :
+            model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model] {
+          model->leaveForm(true);
         })),
       Button(UseString(msg::start)).OnClick([=] {
         auto link = url->text;
@@ -376,7 +381,8 @@ View NewTask(ModelPtr model) {
           issue = Issue::path;
           return;
         }
-        service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}));
+        auto capture = model->reviewing.empty() ? fs::path{} : std::exchange(model->capture, {});
+        service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}), capture);
         model->error = std::string{};
         model->settings = false;
         model->filter = 0;
@@ -1302,7 +1308,20 @@ const Application application{
                     target->summaries.erase(change.forgotten);
                     ++target->revision;
                   } else if (change.removalFailed) target->error = target->removeError;
-                  else if (!change.proposed.empty()) target->proposed = change.proposed;
+                  else if (!change.proposed.empty()) {
+                    target->capture = change.capture;
+                    if (!change.capture.empty()) showDesktop(target, app);
+                    if (!change.capture.empty() && !target->adding.Get() && !target->removing.Get() &&
+                        !target->details.Get() && target->loaded.Get()) target->begin(change.proposed);
+                    else target->proposed = change.proposed;
+                  } else if (!change.capture.empty() && target->capture == change.capture) {
+                    target->capture.clear();
+                    target->proposed = std::string{};
+                    if (!target->reviewing.empty()) {
+                      target->reviewing.clear();
+                      target->leaveForm();
+                    }
+                  }
                   else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
                 });
               }, true);

@@ -1,6 +1,22 @@
 {
-  "description": { "message": "将链接发送到 Rivulo，确认后再下载。" },
+  "description": { "message": "接管浏览器下载，在 Rivulo 中确认，或手动发送 HTTP(S) 链接。" },
   "send": { "message": "发送链接到 Rivulo" },
-  "queued": { "message": "请在 Rivulo 中确认下载" },
-  "error": { "message": "请检查 Rivulo 本地宿主注册" }
+  "queued": { "message": "链接已送达，请在 Rivulo 中确认外部链接。" },
+  "error": { "message": "无法连接 Rivulo，请在桌面端设置中重新快速安装扩展。" },
+  "checking": { "message": "正在检测连接…" },
+  "check": { "message": "检测连接" },
+  "ready": { "message": "桌面端已连接" },
+  "offline": { "message": "请先打开 Rivulo 再接管下载" },
+  "legacy": { "message": "请升级 Rivulo 并重新快速安装扩展" },
+  "missing": { "message": "未找到本地宿主，请在 Rivulo 设置中快速安装。" },
+  "capture": { "message": "接管浏览器下载" },
+  "hint": { "message": "新的 HTTP(S) 下载会暂停，等待你在 Rivulo 中确认。2 分钟未确认则由浏览器继续。隐私窗口不接管。" },
+  "manual": { "message": "手动发送下载链接" },
+  "waiting": { "message": "请在 Rivulo 中确认下载…" },
+  "accepted": { "message": "Rivulo 已接管下载。" },
+  "returned": { "message": "已交还浏览器下载。" },
+  "resumeFailed": { "message": "请打开浏览器下载列表，检查并继续已暂停的任务。" },
+  "cancelFailed": { "message": "Rivulo 已接管，请检查浏览器中的原下载。" },
+  "invalid": { "message": "请输入不含用户名和密码的 HTTP(S) 链接。" },
+  "saveFailed": { "message": "无法保存设置。" }
 }

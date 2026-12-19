@@ -211,7 +211,8 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
 #endif
 #endif
     auto folder = root / (firefox ? "extension-firefox" : "extension");
-    for (auto file : {"manifest.json", "background.js", "icon16.png", "icon32.png", "icon48.png", "icon128.png",
+    for (auto file : {"manifest.json", "background.js", "popup.html", "popup.css", "popup.js",
+                      "icon16.png", "icon32.png", "icon48.png", "icon128.png",
                       "_locales/en/messages.json", "_locales/zh_CN/messages.json"}) {
         fs::create_directories((folder / file).parent_path());
         auto from = firefox && std::string_view(file) == "manifest.json" ? "manifest.firefox.json" : file;

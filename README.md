@@ -56,6 +56,13 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 - Firefox 121 或更高版本在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
 - Chromium 系浏览器也可手动加载源码中的 `extension/` 文件夹，复制扩展 ID，再运行 `python scripts/register_host.py <Rivulo可执行文件路径> <扩展ID> --browser chrome` 注册当前用户的本地宿主，另支持 `edge` 和 `chromium`。安装应用不会自动注册。
 
+#### 浏览器下载接管（开发版）
+
+1. 升级桌面端后重新执行「快速安装」。已经加载同一目录的用户，请在浏览器扩展管理页重新加载扩展，确认新增的下载权限。v0.1.1 桌面端仅支持手动发送链接。
+2. 打开 Rivulo，点击浏览器工具栏的 Rivulo 图标。面板可检测桌面端连接、开关「接管浏览器下载」，也可粘贴链接手动发送。Linux 原生 Chrome 默认在 `~/.config/google-chrome/NativeMessagingHosts/` 查找宿主。自定义用户数据目录或容器化浏览器可能无法访问宿主，请先看面板检测结果。
+3. 开启接管（默认开启）后，新的普通 HTTP(S) 下载先暂停，Rivulo 弹出确认框。确认并由引擎接收后，扩展才取消浏览器原下载。选择「用浏览器下载」、关闭确认框、两分钟未确认或桌面端不可用时，浏览器继续下载。已有表单不会被覆盖，待处理请求可从侧栏打开。
+4. 扩展只向本机发送链接，不传 Cookie、请求头或 POST 请求体。私密窗口、其他扩展发起的下载、标记为不安全的下载以及 blob、data 等链接不接管。需要登录或表单提交的文件建议留在浏览器下载。小文件可能在暂停前已经完成。
+
 ## 构建与运行
 
 安装 [mcpp](https://github.com/mcpp-community/mcpp)、Git、Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，从仓库根目录构建。无参数启动 HuxerUI 窗口。

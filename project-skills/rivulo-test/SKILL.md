@@ -23,6 +23,7 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 
 - 分别在独立构建目录运行 Debug 和 Release。每次用临时状态目录启动两个桌面进程，检查 Debug 的第二个数据库和 Release 的窗口唤回。验证轻量模式时用本地测试源，收起窗口后再启动 Release，核对进度与最终文件。
 - 浏览器测试使用原生消息的模拟输入，不改本机注册表或浏览器配置。打包时核对 Chromium 与 Firefox 清单及各图标文件。
+- Linux CI 的 tests/browser_smoke.cjs 在临时 HOME 和独立 Chrome for Testing 配置中使用本地 HTTP 服务及真实原生宿主，模拟桌面接收或退回。检测弹窗、暂停、取消、继续、关闭接管和手动发送。
 
 ## 发行验证
 
