@@ -88,7 +88,7 @@ struct Model {
   huxerui::State<std::size_t> browser{static_cast<std::size_t>(startup.browser)};
   huxerui::State<desktop::Installation> installation{desktop::Installation{}};
 
-  fs::path capture;
+  fs::path capture, suggestedName;
   void leaveForm(bool ignore = false) {
     if (!reviewing.empty()) {
       if (ignore || !capture.empty())
@@ -134,6 +134,8 @@ struct Model {
     reviewing = std::move(link);
     draft = Draft{};
     draft.url = TextEditingValue::FromText(reviewing);
+    if (!reviewing.empty() && !capture.empty())
+      draft.name = TextEditingValue::FromText(displayPath(suggestedName));
     draft.fields = Fields{{"split", TextEditingValue::FromText(std::to_string(prefs->connections))}};
     folder = TextEditingValue::FromText(folderName());
     adding = true;
@@ -237,6 +239,7 @@ ScrollBar UseScrollRail() {
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
   auto [url, name, mirrors, advanced, fields, mode, format, issue] = model->draft;
+  const bool captured = !model->reviewing.empty() && !model->capture.empty();
   const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
   const std::vector<std::string> formats{"mp4", "mkv"};
   auto picker = UseService<FilePicker>();
@@ -263,8 +266,8 @@ View NewTask(ModelPtr model) {
         Row {
           TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(msg::url)).Placeholder(UseString(msg::urlHint))
               .LeadingIcon(symbol(Glyph::link))
-              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow()),
-          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
+              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow(), Enabled(!captured)),
+          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(!captured && picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
             scope.Launch([picker, model, url, clear]() -> Task<void> {
               FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
               auto file = co_await picker->OpenFileAsync(std::move(filter));
@@ -1116,9 +1119,11 @@ void showDesktop(const ModelPtr& model, ApplicationHandle app) {
     model->window = app.OpenWindow([] { return App(); }, windowOptions);
     model->retired = false;
   }
-  if (model->window) {
-    model->window->Show();
-    model->window->Activate();
+  if (model->window && model->window->IsOpen()) {
+    auto window = *model->window;
+    if (window.LifecycleState() == WindowLifecycleState::Background) window.Restore();
+    window.Show();
+    window.Activate();
   }
 }
 
@@ -1293,7 +1298,7 @@ const Application application{
           }
           service = std::make_unique<DownloadService>(startup.exe, startup.root,
               [scope, app, weak = std::weak_ptr<Model>(model)](Change change) {
-                scope.Post([weak, app, change = std::move(change)]() mutable {
+                scope.Post([weak, scope, app, change = std::move(change)]() mutable {
                   auto target = weak.lock();
                   if (!target) return;
                   if (change.activate) showDesktop(target, app);
@@ -1310,7 +1315,23 @@ const Application application{
                   } else if (change.removalFailed) target->error = target->removeError;
                   else if (!change.proposed.empty()) {
                     target->capture = change.capture;
-                    if (!change.capture.empty()) showDesktop(target, app);
+                    target->suggestedName = change.suggestedName;
+                    if (!change.capture.empty()) {
+                      showDesktop(target, app);
+                      // A restored or newly created window can still be behind the browser
+                      // until the first frame commits. Raise it once, never pin it.
+                      scope.Launch([weak, capture = change.capture]() -> Task<void> {
+                        co_await Delay(std::chrono::milliseconds(100));
+                        auto target = weak.lock();
+                        if (!target || target->quitting || target->capture != capture || !target->window) co_return;
+                        auto window = *target->window;
+                        if (window.IsOpen() && window.LifecycleState() != WindowLifecycleState::Active) {
+                          bool raised = window.SetAlwaysOnTop(true);
+                          window.Activate();
+                          if (raised) window.SetAlwaysOnTop(false);
+                        }
+                      });
+                    }
                     if (!change.capture.empty() && !target->adding.Get() && !target->removing.Get() &&
                         !target->details.Get() && target->loaded.Get()) target->begin(change.proposed);
                     else target->proposed = change.proposed;
@@ -1324,7 +1345,7 @@ const Application application{
                   }
                   else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
                 });
-              }, true);
+              }, true, startup.downloads);
         }},
     },
 };

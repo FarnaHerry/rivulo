@@ -28,9 +28,13 @@ export class DesktopInstance {
         fs::create_directories(root);
         auto file = root / "desktop.lock";
 #ifdef _WIN32
-        handle_ = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        handle_ = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle_ != INVALID_HANDLE_VALUE) return true;
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            DWORD pid = GetCurrentProcessId(), written = 0;
+            WriteFile(handle_, &pid, sizeof(pid), &written, nullptr);
+            return true;
+        }
         auto code = GetLastError();
         if (code != ERROR_SHARING_VIOLATION) throw std::system_error(code, std::system_category());
 #else
@@ -50,7 +54,7 @@ public:
     static bool running(const fs::path& primary) {
         auto file = primary / "desktop.lock";
 #ifdef _WIN32
-        HANDLE probe = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        HANDLE probe = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (probe == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
         CloseHandle(probe);
@@ -64,12 +68,38 @@ public:
 #endif
     }
 
+    // The foreground browser starts the native host, not the existing desktop.
+    // Pass activation rights only to the matching Rivulo executable.
+    static void allowActivation(const fs::path& primary) {
+#ifdef _WIN32
+        HANDLE lock = CreateFileW((primary / "desktop.lock").c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (lock == INVALID_HANDLE_VALUE) return;
+        DWORD pid = 0, bytes = 0;
+        bool read = ReadFile(lock, &pid, sizeof(pid), &bytes, nullptr) && bytes == sizeof(pid);
+        CloseHandle(lock);
+        if (!read || !pid || pid == ASFW_ANY) return;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!process) return;
+        std::wstring path(32768, L'\0'), self(32768, L'\0');
+        DWORD size = static_cast<DWORD>(path.size());
+        if (QueryFullProcessImageNameW(process, 0, path.data(), &size) &&
+            GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())) == size &&
+            CompareStringOrdinal(self.data(), size, path.data(), size, TRUE) == CSTR_EQUAL)
+            AllowSetForegroundWindow(pid);
+        CloseHandle(process);
+#else
+        (void)primary;
+#endif
+    }
+
     explicit DesktopInstance(const fs::path& primary) {
         if (acquire(primary)) {
             root = primary;
             return;
         }
 #ifdef NDEBUG
+        allowActivation(primary);
         // An empty directory coalesces repeated launch requests without carrying user input.
         fs::create_directory(primary / "activate-window");
 #else

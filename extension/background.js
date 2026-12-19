@@ -53,12 +53,12 @@ api.runtime.onMessage.addListener((request, sender, respond) => {
 
 // Keep the MV3 worker alive while the desktop asks for confirmation. Only
 // "accepted" authorizes cancellation. Older hosts cannot queue the link field.
-function review(item, link) {
+function review(item, link, name) {
   return new Promise(resolve => {
     const port = api.runtime.connectNative(host);
     const timer = setTimeout(() => finish("error"), 160000);
     function finish(status) {
-      if (!pending.has(item.id)) return;
+      if (pending.get(item.id) !== finish) return;
       pending.delete(item.id);
       clearTimeout(timer);
       port.disconnect();
@@ -69,11 +69,19 @@ function review(item, link) {
       void api.runtime.lastError;
       finish("error");
     });
-    port.onMessage.addListener(reply => {
+    port.onMessage.addListener(async reply => {
+      if (reply?.status === "verify") {
+        try {
+          const active = await current(item.id);
+          const holding = !!active && active.danger === "safe" && (active.finalUrl || active.url) === link;
+          port.postMessage({holding});
+        } catch { finish("error"); }
+        return;
+      }
       if (["accepted", "returned", "offline"].includes(reply?.status)) finish(reply.status);
       else finish(reply?.queued === false ? "legacy" : "error");
     });
-    try { port.postMessage({op: "capture", link}); }
+    try { port.postMessage({op: "capture", link, name, verify: true}); }
     catch { finish("error"); }
   });
 }
@@ -105,7 +113,9 @@ async function capture(item) {
     if (!active) return;
     if (active.danger === "safe") {
       void report("waiting");
-      status = await review(item, link);
+      // The native host only receives a leaf name, never the browser's download directory.
+      const name = (item.filename || active.filename || "").split(/[\\/]/).pop();
+      status = await review(item, link, name);
     } else status = "returned";
   } catch {
     // A small download may already have finished, or the host may be missing.
@@ -122,4 +132,21 @@ async function capture(item) {
   await report(status);
 }
 
-api.downloads.onCreated.addListener(item => { void capture(item); });
+if (api.downloads.onDeterminingFilename) {
+  // Chromium may finish a small file between onCreated and pause(). Hold
+  // filename selection while pausing; the browser must always get one reply.
+  api.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    let replied = false;
+    const release = () => {
+      if (replied) return;
+      replied = true;
+      clearTimeout(deadline);
+      suggest();
+    };
+    const deadline = setTimeout(release, 10000);
+    capture(item).finally(release);
+    return true;
+  });
+} else {
+  api.downloads.onCreated.addListener(item => { void capture(item); });
+}

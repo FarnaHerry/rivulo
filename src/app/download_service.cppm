@@ -26,6 +26,7 @@ export struct Change {
     std::string error;
     std::string proposed;
     fs::path capture;
+    fs::path suggestedName;
     std::optional<Preferences> preferences;
     bool saveFailed = false;
     bool activate = false;
@@ -35,7 +36,7 @@ export struct Change {
 // All engine calls and mutable task data belong to one worker. The sink is
 // called without the queue lock, and receives only changed rows by value.
 export class DownloadService {
-    fs::path exe_, root_;
+    fs::path exe_, root_, downloads_;
     std::function<void(Change)> sink_;
     std::map<std::uint64_t, Download> tasks_;
     std::unique_ptr<TaskRepository> store_;
@@ -52,6 +53,46 @@ export class DownloadService {
     std::optional<std::chrono::steady_clock::time_point> saveAt_;
     std::optional<inbox::Link> proposal_;
     std::jthread worker_;
+
+    bool inUse(const fs::path& path) const {
+        return std::ranges::any_of(tasks_, [&](const auto& entry) {
+            const auto& row = entry.second;
+            return row.active() && row.path == path;
+        });
+    }
+
+    // Never reuse a browser placeholder, a user's existing file or a resume sidecar.
+    fs::path captureDestination(const fs::path& preferred) const {
+        auto path = preferred;
+        for (int i = 1; i <= 10000; ++i) {
+            auto sidecar = path;
+            sidecar += ".aria2";
+            if (!inUse(path) && !fs::exists(fs::symlink_status(path)) &&
+                !fs::exists(fs::symlink_status(sidecar))) return path;
+            path = preferred.parent_path() / preferred.stem();
+            path += " (" + std::to_string(i) + ")";
+            path += preferred.extension();
+        }
+        throw std::runtime_error("No available output name");
+    }
+
+    fs::path suggestedName(const inbox::Link& link) const {
+        if (!link.capture()) return {};
+        auto name = link.suggestion.value_or("");
+        if (name.empty()) {
+            auto path = link.url.substr(0, link.url.find_first_of("?#"));
+            name = path.substr(path.rfind('/') + 1);
+            if (!inbox::safeName(name)) name = "download";
+        }
+        auto leaf = fs::path(std::u8string(name.begin(), name.end()));
+        try {
+            auto dir = prefs_.folder.empty() ? downloads_ :
+                fs::path(std::u8string(prefs_.folder.begin(), prefs_.folder.end()));
+            return captureDestination(dir / leaf).filename();
+        } catch (const std::exception&) {
+            return leaf; // Keep the picker usable when the configured directory is offline.
+        }
+    }
 
     void acknowledge(const std::string& url, const fs::path& capture) {
         if (!proposal_ || proposal_->url != url || (!capture.empty() && proposal_->file != capture)) return;
@@ -275,7 +316,8 @@ export class DownloadService {
                 try {
                     proposal_ = inbox::next(root_);
                     if (proposal_) sink_({.proposed = proposal_->url,
-                        .capture = proposal_->capture() ? proposal_->file : fs::path{}});
+                        .capture = proposal_->capture() ? proposal_->file : fs::path{},
+                        .suggestedName = suggestedName(*proposal_)});
                 } catch (const std::exception&) {
                     inboxFailed_ = true;
                     sink_({.error = "Unable to read link inbox"});
@@ -315,8 +357,9 @@ export class DownloadService {
     }
 
 public:
-    DownloadService(fs::path exe, fs::path root, std::function<void(Change)> sink, bool listen = false)
-        : exe_(std::move(exe)), root_(std::move(root)), sink_(std::move(sink)),
+    DownloadService(fs::path exe, fs::path root, std::function<void(Change)> sink, bool listen = false,
+                    fs::path downloads = {})
+        : exe_(std::move(exe)), root_(std::move(root)), downloads_(std::move(downloads)), sink_(std::move(sink)),
           listen_(listen), worker_([this](std::stop_token stop) { run(stop); }) {}
 
     void savePreferences(Preferences prefs) {
@@ -350,9 +393,8 @@ public:
             try {
                 auto dest = fs::absolute(path).lexically_normal();
                 options.try_emplace("split", std::to_string(prefs_.connections));
-                for (const auto& [id, row] : tasks_)
-                    if (row.active() && row.path == dest)
-                        throw std::runtime_error("Destination is already in use");
+                if (!capture.empty()) dest = captureDestination(dest);
+                else if (inUse(dest)) throw std::runtime_error("Destination is already in use");
                 if (listen_) {
                     options.try_emplace("max-tries", std::to_string(prefs_.tries));
                     options.try_emplace("retry-wait", std::to_string(prefs_.retryWait));

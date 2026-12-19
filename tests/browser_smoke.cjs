@@ -17,9 +17,13 @@ const state = path.join(home, "state");
 const env = {...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"),
              RIVULO_STATE_DIR: state, NO_PROXY: "127.0.0.1"};
 const server = http.createServer((req, res) => {
-  if (req.url === "/") return res.end('<a href="/sample.txt">Download</a>');
+  if (req.url === "/") return res.end('<a href="/sample.txt">Download</a><a href="/fast.txt">Tiny</a>');
+  if (req.url === "/fast.txt") {
+    res.writeHead(200, {"Content-Type": "text/plain", "Content-Disposition": 'attachment; filename="tiny.txt"'});
+    return res.end("tiny");
+  }
   res.writeHead(200, {"Content-Type": "text/plain", "Content-Length": 1024 * 1024,
-                      "Content-Disposition": 'attachment; filename="sample.txt"'});
+                      "Content-Disposition": 'attachment; filename="server-name.txt"'});
   let remaining = 64;
   const interval = setInterval(() => {
     res.write(Buffer.alloc(16384, 65));
@@ -60,27 +64,39 @@ async function main() {
     console.log("Status:", await panel.locator("#connection").textContent());
     assert.equal(await panel.locator("#connection").getAttribute("data-ready"), "true");
     const page = await context.newPage();
+    // Exercise normal Chrome filename selection, not Playwright's GUID downloads.
+    const session = await context.newCDPSession(page);
+    await session.send("Browser.setDownloadBehavior", {behavior: "default"});
     const base = "http://127.0.0.1:" + server.address().port;
     await page.goto(base);
     const downloads = () => worker.evaluate(() => chrome.downloads.search({orderBy:["-startTime"]}));
     const latest = async () => (await downloads())[0];
-    for (const accepted of [false, true]) {
-      await page.locator("a").click();
+    for (const [url, name, accepted] of [
+      ["/sample.txt", "server-name.txt", false],
+      ["/sample.txt", "server-name.txt", true],
+      ["/fast.txt", "tiny.txt", true]
+    ]) {
+      await page.locator(`a[href="${url}"]`).click();
       await waitFor(async () => (await latest())?.paused);
       const dir = path.join(state, "inbox");
       const file = await waitFor(() => fs.existsSync(dir) && fs.readdirSync(dir).find(f => f.endsWith(".capture")));
       const offer = path.join(dir, file);
-      assert.equal(fs.readFileSync(offer, "utf8"), base + "/sample.txt");
-      if (accepted) fs.renameSync(offer, offer.replace(/\.capture$/, ".accepted"));
-      else fs.unlinkSync(offer);
+      assert.equal(fs.readFileSync(offer, "utf8"), base + url + "\n" + name);
+      if (accepted) {
+        const taking = offer.replace(/\.capture$/, ".taking");
+        fs.renameSync(offer, offer.replace(/\.capture$/, ".checking"));
+        await waitFor(() => fs.existsSync(taking));
+        assert.equal((await latest()).paused, true);
+        fs.renameSync(taking, offer.replace(/\.capture$/, ".accepted"));
+      } else fs.unlinkSync(offer);
       await waitFor(async () => (await latest()).state === (accepted ? "interrupted" : "complete"));
       console.log(accepted ? "Desktop accepted, browser cancelled" : "Desktop declined, browser completed");
     }
     await panel.locator("#enabled").uncheck();
     await waitFor(() => worker.evaluate(async () => (await chrome.storage.local.get("enabled")).enabled === false));
-    await page.locator("a").click();
+    await page.locator("a").first().click();
     await waitFor(async () => (await latest()).state === "complete");
-    assert.equal((await downloads()).length, 3);
+    assert.equal((await downloads()).length, 4);
     await panel.locator("#url").fill(base + "/manual");
     await panel.locator("#send").click();
     await waitFor(() => fs.readdirSync(path.join(state,"inbox")).some(f => f.endsWith(".url")));
