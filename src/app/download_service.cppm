@@ -46,6 +46,9 @@ export class DownloadService {
     const bool listen_;
     bool inboxFailed_ = false;
     Preferences prefs_;
+    SettingsRepository settings_{root_};
+    Preferences saved_;
+    std::optional<std::chrono::steady_clock::time_point> saveAt_;
     std::optional<inbox::Link> proposal_;
     std::jthread worker_;
 
@@ -217,12 +220,31 @@ export class DownloadService {
         }
     }
 
+    void flushSettings() {
+        saveAt_.reset();
+        try {
+            settings_.save(prefs_);
+            saved_ = prefs_;
+        } catch (const std::exception& ex) {
+            auto changed = prefs_.concurrent != saved_.concurrent || prefs_.bandwidth != saved_.bandwidth;
+            prefs_ = saved_;
+            sink_({.preferences = prefs_});
+            sink_({.error = ex.what(), .saveFailed = true});
+            if (changed && engine_) {
+                try { engine_->limits(prefs_.concurrent, prefs_.bandwidth); }
+                catch (const std::exception& e) { sink_({.error = e.what()}); }
+            }
+        }
+    }
+
     void run(std::stop_token stop) try {
         store_ = std::make_unique<TaskRepository>(root_);
         if (listen_) {
             try {
-                prefs_ = store_->preferences();
+                bool recovered = false;
+                saved_ = prefs_ = settings_.load([this] { return store_->legacyPreferences(); }, recovered);
                 sink_({.preferences = prefs_});
+                if (recovered) sink_({.error = "Invalid settings.json backed up. Defaults restored."});
             } catch (const std::exception& ex) {
                 sink_({.preferences = Preferences{}});
                 sink_({.error = ex.what()});
@@ -260,7 +282,8 @@ export class DownloadService {
             {
                 std::unique_lock lock(mutex_);
                 auto wake = [&] { return !pending_.empty(); };
-                if (busy) cv_.wait_for(lock, stop, 300ms, wake);
+                if (saveAt_) cv_.wait_until(lock, stop, *saveAt_, wake);
+                else if (busy) cv_.wait_for(lock, stop, 300ms, wake);
                 else if (listen_) cv_.wait_for(lock, stop, 1s, wake);
                 else cv_.wait(lock, stop, wake);
                 commands.swap(pending_);
@@ -269,12 +292,15 @@ export class DownloadService {
                 try { command(); }
                 catch (const std::exception& ex) { sink_({.error = ex.what()}); }
             }
+            if (saveAt_ && std::chrono::steady_clock::now() >= *saveAt_)
+                flushSettings();
             refresh();
             if (stop.stop_requested()) {
                 std::lock_guard lock(mutex_);
                 if (pending_.empty()) break;
             }
         }
+        if (saveAt_) flushSettings();
         for (const auto& [id, row] : tasks_) if (row.active()) store_->save(row);
         engine_.reset();
     } catch (const std::exception& ex) {
@@ -292,8 +318,8 @@ public:
             bool changed = prefs.concurrent != prefs_.concurrent || prefs.bandwidth != prefs_.bandwidth;
             try {
                 if (changed && engine_) engine_->limits(prefs.concurrent, prefs.bandwidth);
-                store_->savePreferences(prefs);
                 prefs_ = prefs;
+                saveAt_ = std::chrono::steady_clock::now() + 300ms;
             } catch (const std::exception& ex) {
                 if (changed && engine_) {
                     try { engine_->limits(prefs_.concurrent, prefs_.bandwidth); }
@@ -314,6 +340,7 @@ public:
             auto retry = std::exchange(proposal_, std::nullopt);
             if (reviewed.empty()) proposal_ = std::move(retry);
             auto dest = fs::absolute(path).lexically_normal();
+            options.try_emplace("split", std::to_string(prefs_.connections));
             for (const auto& [id, row] : tasks_)
                 if (row.active() && row.path == dest)
                     throw std::runtime_error("Destination is already in use");

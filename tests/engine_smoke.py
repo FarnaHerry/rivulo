@@ -193,38 +193,75 @@ class EngineTest(unittest.TestCase):
             client.until(id=1, status="complete")
         self.verify_file()
         self.assertEqual(second.read_bytes(), DATA)
+        with closing(sqlite3.connect(self.dest.parent / "state/rivulo.db")) as conn:
+            task = json.loads(conn.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])
+            self.assertEqual(task["options"]["split"], "64")
 
     def test_pause_resume(self):
         output = self.invoke("/slow", "pause")
         self.assertRegex(output, r"(?s)downloading [1-9]\d*/.*paused .*complete ")
         self.verify_file()
 
+    def desktop(self, root):
+        env = dict(os.environ, RIVULO_STATE_DIR=str(root), RIVULO_UI_SMOKE="settings")
+        subprocess.run([EXE], cwd=ROOT, env=env, check=True, timeout=25)
+
+    @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
     def test_desktop_preferences_upgrade(self):
         root = self.dest.parent / "old-state"
         root.mkdir()
         db = root / "rivulo.db"
+        settings = root / "settings.json"
         task = json.dumps(dict(url=self.base + "/fixture", path=str(self.dest), gid="",
                                state=3, completed=42, total=42, error="", options={"split": "2"}))
-        with sqlite3.connect(db) as conn:
+        prefs = (1, 2, str(root / "下载"), 5, 0, 1)
+        with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
             conn.execute("INSERT INTO tasks VALUES(7,?)", (task,))
-        conn.close()
+            conn.execute("CREATE TABLE preferences(id,appearance,folder,connections,tray,notifications)")
+            conn.execute("INSERT INTO preferences VALUES(?,?,?,?,?,?)", prefs)
         with QueueClient(root) as client:
             self.assertEqual(client.until(id=7, status="complete")["completed"], 42)
-
-        prefs = (1, 2, str(root / "下载"), 5, 0, 1)
-        with sqlite3.connect(db) as conn:
-            conn.execute("ALTER TABLE preferences DROP COLUMN extra")
-            conn.execute("ALTER TABLE preferences DROP COLUMN language")
-            conn.execute("INSERT INTO preferences VALUES(?,?,?,?,?,?)", prefs)
-        conn.close()
-        with QueueClient(root) as client:
-            # Desktop preferences must not become a CLI event or change the task.
-            self.assertEqual(client.until()["id"], 7)
-        with sqlite3.connect(db) as conn:
-            self.assertEqual(conn.execute("SELECT * FROM preferences").fetchone(), prefs + (0, "{}"))
+        self.assertFalse(settings.exists())
+        self.desktop(root)
+        doc = json.loads(settings.read_bytes())
+        self.assertEqual(doc["download"]["connectionsPerDownload"], 5)
+        self.assertEqual(doc["download"]["directory"], prefs[2])
+        self.assertFalse(doc["behavior"]["minimizeToTray"])
+        self.assertEqual(doc["appearance"], dict(theme="dark", language="system"))
+        with closing(sqlite3.connect(db)) as conn, conn:
+            self.assertEqual(conn.execute("SELECT * FROM preferences").fetchone(), prefs)
             self.assertEqual(conn.execute("SELECT payload FROM tasks WHERE id=7").fetchone()[0], task)
-        conn.close()
+            conn.execute("ALTER TABLE preferences ADD COLUMN language DEFAULT 1")
+            conn.execute("ALTER TABLE preferences ADD COLUMN extra")
+            conn.execute("UPDATE preferences SET extra=?", (json.dumps(dict(tries=7, peers=27)),))
+        settings.unlink()
+        self.desktop(root)
+        doc = json.loads(settings.read_bytes())
+        self.assertEqual(doc["appearance"]["language"], "zh-CN")
+        self.assertEqual(doc["network"]["maxTries"], 7)
+        self.assertEqual(doc["bittorrent"]["maxPeers"], 27)
+
+    @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
+    def test_desktop_settings(self):
+        root = self.dest.parent / "新状态"
+        settings = root / "settings.json"
+        self.desktop(root)
+        default = json.loads(settings.read_bytes())
+        self.assertEqual(default["version"], 1)
+        self.assertEqual(default["download"]["connectionsPerDownload"], 64)
+        with closing(sqlite3.connect(root / "rivulo.db")) as conn:
+            self.assertFalse(conn.execute("PRAGMA table_info(preferences)").fetchall())
+        for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}']:
+            settings.write_bytes(invalid)
+            self.desktop(root)
+            self.assertEqual(json.loads(settings.read_bytes()), default)
+            self.assertIn(invalid, [p.read_bytes() for p in root.glob("settings.json.broken-*")])
+        future = b'{"version": 99}'
+        settings.write_bytes(future)
+        self.desktop(root)
+        self.assertEqual(settings.read_bytes(), future)
+        self.assertFalse(list(root.glob("settings.json.tmp-*")))
 
     def test_restart_and_history(self):
         state = self.dest.parent / "state"

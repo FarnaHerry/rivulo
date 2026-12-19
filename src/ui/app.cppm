@@ -56,6 +56,7 @@ fs::path asPath(const std::string& value) {
 struct Startup {
   fs::path exe, root, downloads;
   fs::path program;
+  desktop::Browser browser;
 };
 Startup startup;
 std::unique_ptr<DownloadService> service;
@@ -84,6 +85,7 @@ struct SortOrder {
 
 struct Model {
   Draft draft;
+  huxerui::State<std::size_t> browser{static_cast<std::size_t>(startup.browser)};
   huxerui::State<desktop::Installation> installation{desktop::Installation{}};
 
   void leaveForm() {
@@ -666,39 +668,74 @@ View Extensions(ModelPtr model) {
   using desktop::Result;
   const auto& c = UseTheme().colors;
   auto scope = UseApplicationTaskScope();
+  auto clipboard = UseApplication().Clipboard();
   auto state = model->installation;
+  auto selected = model->browser;
+  auto browser = static_cast<Browser>(selected.Get());
   auto result = state->result;
-  auto label = UseString(msg::install);
-  auto button = [=](Browser browser, std::string name, ImageResource image) {
-    return Row {
-      Image(image).With(Frame{26, 26}),
-      Text(name).With(FontSize(14)),
-      Spacer(),
-      Button(label).With(Enabled(result != Result::preparing)).OnClick([=] {
-        state = desktop::Installation{Result::preparing};
-        scope.Launch([state, browser]() -> Task<void> {
-          state = co_await RunWorker([browser] {
-            auto source = startup.exe.parent_path().parent_path() / "extension";
-            return desktop::install(browser, startup.program, source, startup.root);
-          });
+  bool busy = result == Result::preparing;
+  auto prepare = [=] {
+    if (state->result == Result::preparing) return;
+    state = desktop::Installation{Result::preparing};
+    scope.Launch([state, clipboard, browser]() -> Task<void> {
+      auto prepared = co_await RunWorker([browser] {
+        auto source = startup.exe.parent_path().parent_path() / "extension";
+        return desktop::install(browser, startup.program, source, startup.root);
+      });
+      if (prepared.result == Result::ready) {
+        prepared.copied = clipboard->WriteText(displayPath(prepared.selection));
+        bool opened = co_await RunWorker([binary = prepared.binary, browser] {
+          return desktop::openExtensions(browser, binary);
         });
-      }),
-    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center));
+        if (!opened) prepared.result = Result::launchFailed;
+      }
+      state = std::move(prepared);
+    });
   };
-  auto message = result == Result::missing ? msg::noBrowser : result == Result::error ? msg::installError :
-      result == Result::preparing ? msg::installing : result == Result::ready ? (state->firefox ? msg::firefoxDone : msg::installDone) : msg::installInfo;
+  auto path = state->selection;
+  auto copied = UseString(msg::copied), failed = UseString(msg::copyFailed);
+  auto folderFailed = UseString(msg::extensionFolderError);
+  auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
+  auto status = result == Result::missing ? msg::noBrowser : result == Result::error ? msg::installError :
+      busy ? msg::installing : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
+  auto images = std::array{::app::images::chrome, ::app::images::edge,
+                           ::app::images::chromium, ::app::images::firefox};
   return panel(UseString(msg::extensions), Glyph::link, Column {
-    Text(UseString(message)).With(FontSize(14), Foreground(result == Result::error || result == Result::missing ?
+    Row {
+      Select(std::array{0, 1, 2, 3}, selected, [images](int i) {
+        constexpr std::array names{"Google Chrome", "Microsoft Edge", "Chromium", "Mozilla Firefox"};
+        return Row{Image(images[i]).With(Frame{20, 20}), Text(names[i]).With(FontSize(14))}
+            .With(Semantics{.label = names[i]}, Spacing(8), CrossAlign(CrossAxisAlignment::Center)).Key(i);
+      }).OnChanged([selected, state](std::size_t i) {
+        if (state->result == Result::preparing || i == selected.Get()) return;
+        selected = i;
+        state = desktop::Installation{};
+      }).With(Grow(), Enabled(!busy)),
+      Button(UseString(msg::install)).With(Enabled(!busy)).OnClick(prepare),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+    result == Result::idle ? View(Text(UseString(msg::installInfo)).With(FontSize(13), Foreground(c.on_surface_variant))) : View{},
+    result == Result::launchFailed ? View(Text(UseString(msg::openFailed)).With(Foreground(c.error))) : View{},
+    Text(UseString(status)).With(FontSize(14), Foreground(result == Result::error || result == Result::missing ?
         c.error : c.on_surface_variant)),
-    state->folder.empty() ? View{} : View(Text(displayPath(state->folder)).With(FontSize(13))),
-    button(Browser::chrome, "Google Chrome", ::app::images::chrome),
-    rule(c),
-    button(Browser::edge, "Microsoft Edge", ::app::images::edge),
-    rule(c),
-    button(Browser::chromium, "Chromium", ::app::images::chromium),
-    rule(c),
-    button(Browser::firefox, "Mozilla Firefox", ::app::images::firefox),
-  }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch)), c);
+    path.empty() ? View{} : View(Column {
+      Text(state->copied ? copied : failed).With(FontSize(13), Foreground(state->copied ? c.primary : c.error)),
+      Row {
+        Text(displayPath(path)).With(FontSize(13), Grow()),
+        IconButton(symbol(Glyph::link), copyLabel).With(Tooltip(copyLabel)).OnClick([=] {
+          auto ok = clipboard->WriteText(displayPath(path));
+          if (model->toast) model->toast(ok ? copied : failed);
+        }),
+        IconButton(symbol(Glyph::folder), folderLabel).With(Tooltip(folderLabel)).OnClick([=] {
+          scope.Launch([path, browser, model, folderFailed]() -> Task<void> {
+            bool ok = co_await RunWorker([path, browser] {
+              return desktop::showDownload(path, browser == Browser::firefox, true);
+            });
+            if (!ok && model->toast) model->toast(folderFailed);
+          });
+        }),
+      }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Center)),
+    }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Stretch))),
+  }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c);
 }
 
 [[huxerui::composable]]
@@ -710,7 +747,8 @@ View EngineSettings(ModelPtr model) {
   const auto unlimited = UseString(msg::unlimited);
   std::vector<int> rates{0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 100, 200, 500, 1024};
   auto selected = std::ranges::lower_bound(rates, p.bandwidth) - rates.begin();
-  if (rates[selected] != p.bandwidth) rates.insert(rates.begin() + selected, p.bandwidth);
+  if (selected == rates.size() || rates[selected] != p.bandwidth)
+    rates.insert(rates.begin() + selected, p.bandwidth);
   auto line = [=](std::string label, int Preferences::*field, int low, int high, int step,
                   std::string suffix = {}, std::string zero = {}) {
     int value = p.*field;
@@ -1240,7 +1278,8 @@ const Application application{
           context.OnActivation([show](ApplicationActivation) { show(); });
 
           auto scope = UseApplicationTaskScope();
-          if (std::getenv("RIVULO_UI_SMOKE")) {
+          if (auto smoke = std::getenv("RIVULO_UI_SMOKE")) {
+            if (std::string_view(smoke) == "settings") model->settings = true;
             scope.Launch([app]() -> Task<void> {
               co_await Delay(std::chrono::milliseconds(1800));
               app.Quit();
@@ -1272,7 +1311,7 @@ const Application application{
 };
 
 export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, const fs::path& program) {
-  startup = {exe, root, downloads, program};
+  startup = {exe, root, downloads, program, desktop::preferredBrowser()};
   int code = RunApplication();
   service.reset();
   return code;

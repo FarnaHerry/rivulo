@@ -35,3 +35,4 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 1. 从仓库根运行 `python scripts/fetch_engine.py`，按 `engines/checksums.sha256` 校验。仅在升级时加 `--update`，核对清单与上游发布产物。
 2. `mcpp run -- engine` 应显示引擎版本并退出。确认本次子进程已退出，不要结束其他应用的同名进程。
 3. 构建后运行 `python tests/engine_smoke.py`。多个构建共存时显式传入目标可执行文件路径。这个 Python 测试套件独立于 `mcpp test`。
+4. 桌面配置用例通过 `RIVULO_UI_SMOKE=settings` 挂载设置页，验证 JSON 首次写入、旧库迁移、损坏备份和新版本保护。Linux 没有 DISPLAY 时使用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过。

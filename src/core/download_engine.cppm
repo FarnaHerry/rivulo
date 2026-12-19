@@ -3,6 +3,7 @@ export module rivulo.download_engine;
 import std;
 
 export namespace rivulo {
+inline constexpr int defaultConnections = 64;
 enum class State { queued, downloading, paused, complete, failed, removed };
 using Options = std::map<std::string, std::string>;
 

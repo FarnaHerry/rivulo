@@ -14,7 +14,7 @@ description: 迁移 TinyNext 下载核心、设计任务接口或修改 aria2-ne
 - 托盘与命令行共用 `DownloadService::batch`，在工作线程按实时状态筛选，批量重试应跳过已取消任务。
 - `DesktopInstance` 在打开桌面数据库前加锁。Release 重复启动发送激活请求，Debug 多开时分别使用独立状态目录。
 - 全局并发和总限速在后台用 `changeGlobalOption` 更新。重试、超时、分片和 BT 连接上限只在新建下载时写入任务选项，不覆盖恢复记录。
-- 桌面偏好使用同库独立的 `preferences` 表。仅桌面服务加载并发布设置，命令行队列保持原有 JSON 事件。应用退出时处理完已入队的设置保存请求。
+- 桌面偏好由 SettingsRepository 读写状态目录的 settings.json，缺文件时只读迁移旧 preferences 表。后台合并保存，退出前写完。命令行队列不读写桌面偏好。新任务默认 64 连接，保留历史任务选项。
 
 ## 迁移参考
 

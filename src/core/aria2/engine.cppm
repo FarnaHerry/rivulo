@@ -91,8 +91,8 @@ public:
         if (!previousGid.empty()) options["gid"] = previousGid;
         options["media"] = "auto";
         options["max-tries"] = "2";
-        options["split"] = "4";
-        options["max-connection-per-server"] = "4";
+        options["split"] = std::to_string(defaultConnections);
+        options["max-connection-per-server"] = std::to_string(defaultConnections);
         options["min-split-size"] = "1M";
         Json sources = Json::array({url});
         // Never forward arbitrary options such as execution hooks or output paths.

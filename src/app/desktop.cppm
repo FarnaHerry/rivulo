@@ -66,13 +66,29 @@ export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
 }
 
 export enum class Browser { chrome, edge, chromium, firefox };
-export enum class Result { idle, preparing, missing, error, ready };
+export enum class Result { idle, preparing, missing, error, launchFailed, ready };
 export struct Installation {
     Result result = Result::idle;
-    fs::path folder;
-    bool firefox = false;
+    fs::path selection, binary;
+    bool copied = false;
     bool operator==(const Installation&) const = default;
 };
+
+export Browser preferredBrowser() {
+#ifdef _WIN32
+    wchar_t id[256]{};
+    DWORD size = sizeof(id);
+    if (RegGetValueW(HKEY_CURRENT_USER,
+            LR"(Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice)",
+            L"ProgId", RRF_RT_REG_SZ, nullptr, id, &size) == ERROR_SUCCESS) {
+        std::wstring_view value(id);
+        if (value.starts_with(L"MSEdgeHTM")) return Browser::edge;
+        if (value.starts_with(L"FirefoxURL")) return Browser::firefox;
+        if (value.starts_with(L"Chromium")) return Browser::chromium;
+    }
+#endif
+    return Browser::chrome;
+}
 
 constexpr auto host = "io.github.farnaherry.rivulo";
 constexpr auto origin = "chrome-extension://dllnolbmaaleimcjeamjhaepbbbbiemd/";
@@ -166,8 +182,6 @@ export bool projectPage(std::size_t index) {
 export Installation install(Browser browser, fs::path program, fs::path source, fs::path root) try {
     auto i = static_cast<std::size_t>(browser);
     bool firefox = browser == Browser::firefox;
-    auto url = firefox ? "about:debugging#/runtime/this-firefox" :
-               browser == Browser::edge ? "edge://extensions/" : "chrome://extensions/";
     root = fs::absolute(root);
 #ifdef _WIN32
     auto binary = browserPath(browser);
@@ -230,17 +244,21 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     if (RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, REG_SZ, file.c_str(),
                         static_cast<DWORD>((file.native().size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS)
         return {Result::error};
-    bool opened = open(binary, fs::path(url).c_str());
-    open(folder);
-#elif defined(__APPLE__)
-    bool opened = start({"/usr/bin/open", "-a", binary.string(), "--args", url});
-    start({"/usr/bin/open", folder.string()});
-#else
-    bool opened = start({binary.string(), url});
-    start({"xdg-open", folder.string()});
 #endif
-    return {opened ? Result::ready : Result::error, folder, firefox};
+    return {Result::ready, firefox ? folder / "manifest.json" : folder, binary};
 } catch (const std::exception&) {
     return {Result::error};
+}
+
+export bool openExtensions(Browser browser, const fs::path& binary) {
+    auto url = browser == Browser::firefox ? "about:debugging#/runtime/this-firefox" :
+               browser == Browser::edge ? "edge://extensions/" : "chrome://extensions/";
+#ifdef _WIN32
+    return open(binary, fs::path(url).c_str());
+#elif defined(__APPLE__)
+    return start({"/usr/bin/open", "-a", binary.string(), url});
+#else
+    return start({binary.string(), url});
+#endif
 }
 }

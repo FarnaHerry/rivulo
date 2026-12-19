@@ -6,32 +6,11 @@ export module rivulo.task_repository;
 import std;
 import nlohmann.json;
 export import rivulo.download_engine;
+export import rivulo.settings_repository;
 
 namespace rivulo {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
-
-export enum class Appearance { system, light, dark };
-
-export enum class Language { system, chinese, english };
-
-export struct Preferences {
-    Appearance appearance = Appearance::system;
-    std::string folder; // UTF-8, empty follows the user's Downloads directory.
-    int connections = 4;
-    bool minimizeToTray = true;
-    bool notifications = true;
-    Language language = Language::system;
-    bool lightweight = false;
-    int concurrent = 5;
-    int bandwidth = 0; // MiB/s, zero means unlimited.
-    int tries = 2;
-    int retryWait = 0;
-    int timeout = 60;
-    int splitMiB = 1;
-    int peers = 100;
-    bool operator==(const Preferences&) const = default;
-};
 
 export struct OutputFile {
     fs::path relative;
@@ -56,19 +35,6 @@ export struct Download {
                status.state == State::paused;
     }
 };
-
-Json settingsJson(const Preferences& p) {
-    Json doc = Json::object();
-    doc["lightweight"] = p.lightweight;
-    doc["concurrent"] = p.concurrent;
-    doc["bandwidth"] = p.bandwidth;
-    doc["tries"] = p.tries;
-    doc["retryWait"] = p.retryWait;
-    doc["timeout"] = p.timeout;
-    doc["splitMiB"] = p.splitMiB;
-    doc["peers"] = p.peers;
-    return doc;
-}
 
 void readSettings(Preferences& p, const Json& doc) {
     auto number = [&](const char* key, int& value, int low, int high) {
@@ -121,6 +87,8 @@ Download decode(std::uint64_t id, const char* payload) {
         for (const auto& item : doc.at("options").items())
             options.emplace(item.key(), item.value().get<std::string>());
     }
+    // Queued tasks predating settings.json could omit their old default.
+    options.try_emplace("split", "4");
     Download row{id, doc.at("url").get<std::string>(), std::u8string(path.begin(), path.end()),
             doc.at("gid").get<std::string>(),
             {static_cast<State>(state), doc.at("completed").get<std::uint64_t>(),
@@ -153,16 +121,6 @@ export class TaskRepository {
         return std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>(raw, sqlite3_finalize);
     }
 
-    void ensureColumn(const char* name, const char* migration) {
-        auto stmt = prepare("SELECT 1 FROM pragma_table_info('preferences') WHERE name=?");
-        check(sqlite3_bind_text(stmt.get(), 1, name, -1, SQLITE_TRANSIENT));
-        int result = sqlite3_step(stmt.get());
-        if (result == SQLITE_ROW) return;
-        if (result != SQLITE_DONE) check(result);
-        stmt.reset();
-        check(sqlite3_exec(db_.get(), migration, nullptr, nullptr, nullptr));
-    }
-
     void execute(const char* sql, std::uint64_t id, const std::string& data = {}) {
         auto stmt = prepare(sql);
         if (id) check(sqlite3_bind_int64(stmt.get(), 1, id));
@@ -183,18 +141,22 @@ public:
         // A second writer must not start another engine against this state directory.
         check(sqlite3_exec(raw, "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;"
             "CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,"
-            " payload TEXT NOT NULL);"
-            "CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY CHECK(id=1),"
-            " appearance INTEGER NOT NULL, folder TEXT NOT NULL, connections INTEGER NOT NULL,"
-            " tray INTEGER NOT NULL, notifications INTEGER NOT NULL,"
-            " language INTEGER NOT NULL DEFAULT 0, extra TEXT NOT NULL DEFAULT '{}');", nullptr, nullptr, nullptr));
-        ensureColumn("language", "ALTER TABLE preferences ADD COLUMN language INTEGER NOT NULL DEFAULT 0");
-        ensureColumn("extra", "ALTER TABLE preferences ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'");
-        check(sqlite3_exec(raw, "COMMIT", nullptr, nullptr, nullptr));
+            " payload TEXT NOT NULL); COMMIT", nullptr, nullptr, nullptr));
     }
 
-    Preferences preferences() {
-        auto stmt = prepare("SELECT appearance, folder, connections, tray, notifications, language, extra FROM preferences WHERE id=1");
+    // Read-only compatibility with databases from before settings.json.
+    Preferences legacyPreferences() {
+        auto schema = prepare("SELECT name FROM pragma_table_info('preferences')");
+        std::set<std::string> columns;
+        int rc;
+        while ((rc = sqlite3_step(schema.get())) == SQLITE_ROW)
+            columns.emplace(reinterpret_cast<const char*>(sqlite3_column_text(schema.get(), 0)));
+        if (rc != SQLITE_DONE) check(rc);
+        if (columns.empty()) return {};
+        auto sql = std::string("SELECT appearance, folder, connections, tray, notifications, ") +
+                   (columns.contains("language") ? "language" : "0") + ", " +
+                   (columns.contains("extra") ? "extra" : "'{}'") + " FROM preferences WHERE id=1";
+        auto stmt = prepare(sql.c_str());
         auto row = stmt.get();
         auto result = sqlite3_step(row);
         if (result == SQLITE_DONE) return {};
@@ -207,21 +169,9 @@ public:
             throw std::runtime_error("Invalid desktop preferences");
         Preferences prefs{static_cast<Appearance>(mode), reinterpret_cast<const char*>(folder), count,
                 sqlite3_column_int(row, 3) != 0, sqlite3_column_int(row, 4) != 0, static_cast<Language>(lang)};
-        readSettings(prefs, Json::parse(reinterpret_cast<const char*>(sqlite3_column_text(row, 6))));
+        if (auto extra = sqlite3_column_text(row, 6))
+            readSettings(prefs, Json::parse(reinterpret_cast<const char*>(extra)));
         return prefs;
-    }
-
-    void savePreferences(const Preferences& prefs) {
-        auto stmt = prepare("INSERT OR REPLACE INTO preferences"
-                            "(id, appearance, folder, connections, tray, notifications, language, extra) VALUES(1,?,?,?,?,?,?,?)");
-        check(sqlite3_bind_int(stmt.get(), 1, static_cast<int>(prefs.appearance)));
-        check(sqlite3_bind_text(stmt.get(), 2, prefs.folder.c_str(), -1, SQLITE_TRANSIENT));
-        check(sqlite3_bind_int(stmt.get(), 3, prefs.connections));
-        check(sqlite3_bind_int(stmt.get(), 4, prefs.minimizeToTray));
-        check(sqlite3_bind_int(stmt.get(), 5, prefs.notifications));
-        check(sqlite3_bind_int(stmt.get(), 6, static_cast<int>(prefs.language)));
-        check(sqlite3_bind_text(stmt.get(), 7, settingsJson(prefs).dump().c_str(), -1, SQLITE_TRANSIENT));
-        if (sqlite3_step(stmt.get()) != SQLITE_DONE) throw std::runtime_error(sqlite3_errmsg(db_.get()));
     }
 
     std::map<std::uint64_t, Download> load() {

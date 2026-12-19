@@ -62,7 +62,13 @@ jobs:
         run: mcpp build --release --sysroot path:/
       - if: runner.os != 'Linux'
         run: mcpp build --release
-      - run: python tests/engine_smoke.py
+      - if: runner.os != 'Linux'
+        run: python tests/engine_smoke.py
+      - if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a python tests/engine_smoke.py
+        env:
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
       - name: Verify Linux packages
         if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a python scripts/package.py
