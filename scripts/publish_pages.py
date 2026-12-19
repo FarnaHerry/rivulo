@@ -9,17 +9,12 @@ import re
 import shutil
 import subprocess
 import tempfile
-import zipfile
 from email.utils import formatdate
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://farnaherry.github.io/rivulo"
 REPO = "FarnaHerry/rivulo"
 KEY = ROOT / "packaging/rivulo.asc"
-# One verified archive per engine version, shared by all releases of Rivulo using it.
-ENGINE_SOURCES = {
-    "3.1.5": ("v0.1.2", "3567107dad38e85a2effcd80b79dfbd2683eee017a027537c6eb5413d99cdfb4"),
-}
 
 
 def run(*args, cwd=None):
@@ -80,29 +75,9 @@ def verify(folder, version):
         checks[name] = sha
     if not set(packages.values()) <= checks.keys() or set(checks) != {p.name for p in folder.iterdir()} - {"SHA256SUMS"}:
         raise ValueError("Incomplete release")
+    source, = [n for n in checks if re.fullmatch(r"aria2-next-[\d.]+-source\.tar\.gz", n)]
+    packages["aria2-next 源码"] = source
     return packages
-
-
-def engine_source(site, public, portable):
-    # Read the released engine identity, even if main already pins a newer version.
-    with zipfile.ZipFile(portable) as bundle:
-        pins = bundle.read("Rivulo/licenses/engine.sha256").decode().splitlines()
-        sha, binary = next(line.split() for line in pins if line.endswith("-windows-x86_64.exe"))
-        if hashlib.sha256(bundle.read("Rivulo/engines/aria2-next.exe")).hexdigest() != sha:
-            raise ValueError("Bundled engine does not match its checksum")
-    version = re.fullmatch(r"aria2-next-(\d+\.\d+\.\d+)-windows-x86_64\.exe", binary)[1]
-    tag, expected = ENGINE_SOURCES[version]
-    name = f"aria2-next-{version}-source.tar.gz"
-    target = site / "downloads" / tag / name
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if (public / name).is_file():
-            shutil.copyfile(public / name, target)
-        else:
-            run("gh", "release", "download", tag, "--repo", REPO, "--pattern", name, "--dir", target.parent)
-    if digest(target) != expected:
-        raise ValueError("Engine source checksum mismatch")
-    return f'<a href="{target.relative_to(site).as_posix()}" download>aria2-next {version} 源码（GPLv2）</a>'
 
 
 def sign(path, key, output, clear=False):
@@ -164,7 +139,6 @@ def build(site, folder, version, legacy):
     shutil.copyfile(ROOT / "extension/icon128.png", site / "rivulo.png")
     public = site / "downloads" / ("v" + version)
     shutil.copytree(folder, public)
-    source_link = engine_source(site, public, public / files["Windows 便携版"])
     sign(public / "SHA256SUMS", key, public / "SHA256SUMS.asc")
     deb, rpm = public / files["Ubuntu / Debian"], public / files["Fedora / RPM"]
     apt_repo(deb, site / "apt", key, version)
@@ -184,8 +158,7 @@ def build(site, folder, version, legacy):
     for name in ["index.html", "privacy.html", "setup-repo.sh", "rivulo.repo"]:
         text = (ROOT / "website" / name).read_text()
         text = text.replace("@RPM_CONFIG@", (ROOT / "website/rivulo.repo").read_text().strip())
-        for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version,
-                             "@ENGINE_SOURCE@": source_link, "@CARDS@": "\n".join(cards)}.items():
+        for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version, "@CARDS@": "\n".join(cards)}.items():
             text = text.replace(token, value)
         (site / name).write_text(text)
 

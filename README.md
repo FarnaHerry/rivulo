@@ -130,7 +130,7 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 
 Windows 请准备带 C++ 桌面开发组件的 Visual Studio 2022 或更新版本、CMake 3.24+ 和 .NET 6 或更新的运行时。打包脚本从固定版本的 HuxerUI 生成多语言安装界面，由框架校验并恢复 WiX v5 依赖。安装器与便携 ZIP 使用同一份程序、引擎、扩展与许可文件。Linux 打包时同时生成两种浏览器扩展 ZIP。x86 平台的 64 位下载文件统一标为 `x86_64`，Apple Silicon 仍标为 `arm64`。
 
-[发布工作流](.github/workflows/pages.yml) 在正式版发布后或手动触发时读取最新稳定版，核对 Release 文件、构建下载页并签名。发布前将全部安装包、扩展和 SHA256SUMS 上传至草稿。Rivulo 以独立子进程运行 aria2-next，通过本机 WebSocket 发送 JSON-RPC 请求。编译和运行不需要引擎源码。分发引擎二进制时保留 GPLv2 文本，在每份发行说明和下载页直接提供[对应的完整源码和构建脚本](https://github.com/FarnaHerry/rivulo/releases/download/v0.1.2/aria2-next-3.1.5-source.tar.gz)。相同引擎版本复用同一份归档，不重复上传。签名密钥使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[公钥](packaging/rivulo.asc)。若由不会触发 release 事件的自动化发布，需在 main 上手动运行该工作流。
+[发布工作流](.github/workflows/pages.yml) 在正式版发布后或手动触发时读取最新稳定版，核对 Release 文件、构建下载页并签名。发布前将全部安装包、扩展、引擎源码和 SHA256SUMS 上传至草稿。签名密钥使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[公钥](packaging/rivulo.asc)。若由不会触发 release 事件的自动化发布，需在 main 上手动运行该工作流。
 
 持续集成在干净的三平台运行器上执行 Release 构建、集成测试和 `python scripts/package.py`。打包脚本需要 Python 3.11+，每次使用只含一个目标构建的干净目录。Linux 发行版用 `mcpp build --release --sysroot path:/` 链接系统 GTK。完整依赖和无显示器的启动方式见 [工作流](.github/workflows/desktop.yml)。产物位于 `target/dist/`。
 
