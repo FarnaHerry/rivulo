@@ -20,25 +20,25 @@ h1,h2{font-size:1.6rem;line-height:1.4}h3{font-size:1.1rem;margin:1.6rem 0 0}p{m
 <h1>浏览器扩展隐私说明</h1>
 <p>更新于 2026 年 12 月 19 日。本说明适用于 Rivulo 桌面浏览器扩展及其与本机 Rivulo 的通信。</p>
 <h3>何时使用哪些数据</h3>
-<p>手动发送时，扩展将你粘贴或在右键菜单中选择的 HTTP(S) 链接传给本机 Rivulo。开启自动接管后，扩展检查下载地址、来源、状态、类型、建议文件名和大小，以排除隐私窗口、不适用的下载和指定网站。符合条件的下载会在确认前将完整下载地址、建议文件名和已知大小发送到本机，必要时启动桌面端。地址可能含临时签名或令牌，请将敏感下载留在浏览器。</p>
+<p>手动发送时，扩展将你粘贴或在右键菜单中选择的 HTTP(S) 链接传给本机 Rivulo。开启自动接管后，网页脚本仅在普通点击时检查 HTTP(S) 顶层网页中的目标链接及下载属性，用于提前识别文件。扩展检查下载地址、来源、状态、类型、建议文件名和大小，以排除隐私窗口、不适用的下载和指定网站。符合条件的下载会在确认前将完整下载地址、建议文件名和已知大小发送到本机，必要时启动桌面端。地址可能含临时签名或令牌，请将敏感下载留在浏览器。</p>
 <p>Firefox 的提前拦截为可选功能。仅在你授权的 HTTPS 主机上检查主页面响应的请求方法、状态和附件相关响应头，用于识别文件名、类型和大小。扩展不读取文件内容，不提取或转发 Cookie、认证请求头、表单正文或浏览器的本地下载目录。</p>
 <h3>传输和保存</h3>
 <p>扩展通过浏览器的原生消息通道联系本机应用。扩展没有分析、广告或远程收集服务，也不出售数据。确认后，桌面下载引擎会连接你选择的下载源及重定向目标，网站会收到正常下载所需的请求和网络地址。</p>
-<p>开关、网站排除列表、单次跳过标记和最近处理结果保存在浏览器本地。临时匹配记录仅留在内存。桌面端会在本地收件箱暂存待确认链接，自动接管请求通常在处理、退回或超时后清除，手动发送的链接保留至确认或忽略。已创建任务的链接、路径和进度保留在本机任务历史中，直至移除。异常退出可能留下临时文件。</p>
+<p>开关、Firefox 附件检查网站、网站排除列表、单次跳过标记和最近处理结果保存在浏览器本地。临时匹配记录仅留在内存。桌面端会在本地收件箱暂存待确认链接，自动接管请求通常在处理、退回或超时后清除，手动发送的链接保留至确认或忽略。已创建任务的链接、路径和进度保留在本机任务历史中，直至移除。异常退出可能留下临时文件。</p>
 <h3>你的选择</h3>
-<p>可关闭接管、跳过下一次、增删排除网站或撤销 Firefox 网站权限。拒绝接管会将仍在等待的原下载交还浏览器。移除扩展可清除其本地设置。桌面任务需在 Rivulo 中单独移除，默认保留已下载的文件。浏览器历史由浏览器管理。</p>
+<p>可关闭接管、跳过下一次、增删排除网站或撤销 Firefox 网站权限。关窗、Esc 或确认超时会取消。点击「用浏览器下载」才会启动或恢复浏览器下载。若浏览器已创建任务，扩展会在接管或取消后按任务编号清理本次由它取消的下载记录，不清理其他历史或删除本地文件。移除扩展可清除其本地设置。桌面任务需在 Rivulo 中单独移除，默认保留已下载的文件。</p>
 </section>
 <section id="en" lang="en">
 <h2>Browser extension privacy policy</h2>
 <p>Updated December 19, 2026. This policy covers the Rivulo desktop browser extension and its communication with the local Rivulo app.</p>
 <h3>Data and purpose</h3>
-<p>Manual sending passes the HTTP(S) link you paste or choose from the context menu to Rivulo on this computer. When you enable automatic capture, the extension checks download URLs, sources, state, type, suggested names and sizes to filter out private, excluded and unsupported downloads. For eligible requests it sends the complete download URL, suggested filename and known size to the local app before confirmation and may start that app. URLs can contain temporary signatures or tokens. Keep sensitive downloads in your browser.</p>
+<p>Manual sending passes the HTTP(S) link you paste or choose from the context menu to Rivulo on this computer. When automatic capture is enabled, a script on top-level HTTP(S) pages checks the target link and download attribute on ordinary clicks to identify file links before a request starts. The extension checks download URLs, sources, state, type, suggested names and sizes to filter out private, excluded and unsupported downloads. For eligible requests it sends the complete download URL, suggested filename and known size to the local app before confirmation and may start that app. URLs can contain temporary signatures or tokens. Keep sensitive downloads in your browser.</p>
 <p>Optional early interception in Firefox checks top-level request methods, status and attachment response headers on HTTPS hosts you authorize to identify the file name, type and size. The extension does not read file contents or extract or forward cookies, authorization headers, form bodies or your local browser download directory.</p>
 <h3>Sharing and retention</h3>
 <p>Communication with the app uses browser native messaging. The extension has no analytics, ads or remote collection service and does not sell your data. After confirmation, the desktop engine contacts the chosen source and redirect destinations. Those sites receive standard download requests and your network address.</p>
-<p>The browser stores preferences, excluded sites, the single-use bypass and last result locally. Temporary matching data stays in memory. A local inbox holds automatic requests until handled, returned or expired, and manual links until accepted or dismissed. An abnormal exit may leave temporary files. The desktop stores task URLs, paths and progress in local history until you remove the task.</p>
+<p>The browser stores preferences, Firefox attachment sites, excluded sites, the single-use bypass and last result locally. Temporary matching data stays in memory. A local inbox holds automatic requests until handled, returned or expired, and manual links until accepted or dismissed. An abnormal exit may leave temporary files. The desktop stores task URLs, paths and progress in local history until you remove the task.</p>
 <h3>Your controls</h3>
-<p>Disable capture, skip once, edit exclusions or revoke Firefox site access in the popup. Declining returns a pending request to the browser. Uninstall the extension to clear its settings. Remove desktop history separately in Rivulo. Downloaded files are kept by default. Your browser manages its own download history.</p>
+<p>Disable capture, skip once, edit exclusions or revoke Firefox site access in the popup. Closing, Esc and confirmation timeout cancel the download. Choose Use browser to start or resume a browser download. When the browser has already created an item, the extension clears only the entry it cancelled for that request, by ID. It does not clear other history or delete local files. Uninstall the extension to clear its settings. Remove desktop history separately in Rivulo. Downloaded files are kept by default.</p>
 </section>
 </main>
 <footer><a href="./">Rivulo</a><a href="https://github.com/FarnaHerry/rivulo/issues">联系与支持 / Contact and support</a><span>请勿公开敏感链接 · Do not post private URLs.</span></footer>

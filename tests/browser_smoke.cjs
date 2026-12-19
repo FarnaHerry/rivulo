@@ -16,8 +16,15 @@ const profile = path.join(home, ".config/google-chrome-for-testing");
 const state = path.join(home, "state");
 const env = {...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"),
              RIVULO_STATE_DIR: state, NO_PROXY: "127.0.0.1"};
+let directRequests = 0;
 const server = http.createServer((req, res) => {
-  if (req.url === "/") return res.end('<a href="/sample.txt">Download</a><a href="/fast.txt">Tiny</a>');
+  if (req.url === "/") return res.end('<a href="/direct.zip">Direct</a><a href="/marked" download="named.zip">Marked</a>' +
+    '<a href="/sample.txt">Download</a><a href="/fast.txt">Tiny</a>');
+  if (req.url === "/direct.zip" || req.url === "/marked") {
+    ++directRequests;
+    res.writeHead(200, {"Content-Type":"application/octet-stream", "Content-Disposition":"attachment"});
+    return res.end("test");
+  }
   if (req.url === "/fast.txt") {
     res.writeHead(200, {"Content-Type": "text/plain", "Content-Disposition": 'attachment; filename="tiny.txt"'});
     return res.end("tiny");
@@ -75,41 +82,73 @@ async function main() {
     await page.goto(base);
     const downloads = () => worker.evaluate(() => chrome.downloads.search({orderBy:["-startTime"]}));
     const latest = async () => (await downloads())[0];
+    const dir = path.join(state, "inbox");
+    const getOffer = async () => path.join(dir, await waitFor(() => fs.existsSync(dir) &&
+      fs.readdirSync(dir).find(f => f.endsWith(".capture"))));
+    async function choose(offer, status, check) {
+      if (status === "cancelled") return fs.unlinkSync(offer);
+      if (status === "returned") return fs.renameSync(offer, offer.replace(/\.capture$/, ".browser"));
+      const taking = offer.replace(/\.capture$/, ".taking");
+      fs.renameSync(offer, offer.replace(/\.capture$/, ".checking"));
+      await waitFor(() => fs.existsSync(taking));
+      await check();
+      fs.renameSync(taking, offer.replace(/\.capture$/, ".accepted"));
+    }
+    const waitStatus = status => waitFor(() => worker.evaluate(async s =>
+      (await chrome.storage.local.get("lastStatus")).lastStatus === s, status));
+    for (const [url, status] of [["/direct.zip","accepted"], ["/marked","cancelled"], ["/marked","returned"]]) {
+      await page.locator('a[href="' + url + '"]').click();
+      const offer = await getOffer();
+      const [link, leaf] = fs.readFileSync(offer, "utf8").split("\n");
+      assert.equal(link, base + url);
+      if (url === "/marked") assert.equal(leaf, "named.zip");
+      assert.equal(directRequests, 0);
+      assert.deepEqual(await downloads(), []);
+      await choose(offer, status, async () => assert.deepEqual(await downloads(), []));
+      await waitStatus(status);
+      if (status === "returned") {
+        await waitFor(async () => (await latest())?.state === "complete");
+        assert.equal(directRequests, 1);
+        assert.equal((await downloads()).length, 1);
+      } else {
+        assert.equal(directRequests, 0);
+        assert.deepEqual(await downloads(), []);
+      }
+      console.log("Direct link", status);
+    }
     let original;
-    for (const [url, name, accepted] of [
-      ["/sample.txt", "server-name.txt", false],
-      ["/sample.txt", "server-name.txt", true],
-      ["/fast.txt", "tiny.txt", true]
+    for (const [url, name, status] of [
+      ["/sample.txt", "server-name.txt", "returned"],
+      ["/sample.txt", "server-name.txt", "cancelled"],
+      ["/sample.txt", "server-name.txt", "accepted"],
+      ["/fast.txt", "tiny.txt", "accepted"]
     ]) {
-      await page.locator(`a[href="${url}"]`).click();
+      await page.locator('a[href="' + url + '"]').click();
       await waitFor(async () => (await latest())?.paused);
-      const dir = path.join(state, "inbox");
-      const file = await waitFor(() => fs.existsSync(dir) && fs.readdirSync(dir).find(f => f.endsWith(".capture")));
-      const offer = path.join(dir, file);
+      const paused = await latest();
+      const offer = await getOffer();
       const [link, leaf, size] = fs.readFileSync(offer, "utf8").split("\n");
       assert.equal(link, base + url);
       assert.equal(leaf, name);
       if (size) assert.equal(Number(size), url === "/fast.txt" ? 4 : 1024 * 1024);
-      if (accepted) {
-        // Let Chrome finish filename selection during a longer desktop review.
-        if (url === "/sample.txt") await delay(11000);
-        const taking = offer.replace(/\.capture$/, ".taking");
-        fs.renameSync(offer, offer.replace(/\.capture$/, ".checking"));
-        await waitFor(() => fs.existsSync(taking));
-        assert.equal((await latest()).paused, true);
-        fs.renameSync(taking, offer.replace(/\.capture$/, ".accepted"));
-      } else fs.unlinkSync(offer);
-      await waitFor(async () => (await latest()).state === (accepted ? "interrupted" : "complete"));
-      if (!accepted) {
+      // Exercise Chrome's filename deadline while the desktop dialog stays open.
+      if (status === "accepted" && url === "/sample.txt") await delay(11000);
+      await choose(offer, status, async () => assert.equal((await latest()).paused, true));
+      await waitStatus(status);
+      if (status === "returned") {
+        await waitFor(async () => (await latest()).state === "complete");
         original = (await latest()).filename;
         assert.equal(fs.statSync(original).size, 1024 * 1024);
       } else {
+        await waitFor(async () => !(await downloads()).some(d => d.id === paused.id));
+        assert.equal((await downloads()).length, 2);
+        assert.equal((await latest()).filename, original);
         const copies = () => fs.readdirSync(path.dirname(original)).filter(f =>
           /^(server-name|tiny).*\.txt(\.crdownload)?$/.test(f));
         await waitFor(() => copies().length === 1);
         assert.deepEqual(copies(), [path.basename(original)]);
       }
-      console.log(accepted ? "Desktop accepted, browser cancelled" : "Desktop declined, browser completed");
+      console.log("Fallback history verified", status);
     }
     async function browserOnly() {
       const count = (await downloads()).length;
@@ -135,7 +174,7 @@ async function main() {
     await panel.locator("#enabled").uncheck();
     await waitFor(() => worker.evaluate(async () => (await chrome.storage.local.get("enabled")).enabled === false));
     await browserOnly();
-    assert.equal((await downloads()).length, 6);
+    assert.equal((await downloads()).length, 5);
     await panel.locator("#url").fill(base + "/manual");
     await panel.locator("#send").click();
     await waitFor(() => fs.readdirSync(path.join(state,"inbox")).some(f => f.endsWith(".url")));

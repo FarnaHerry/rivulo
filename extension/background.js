@@ -44,7 +44,7 @@ function validLink(link) {
 }
 
 async function report(status) {
-  const error = ["error", "legacy", "resumeFailed", "cancelFailed"].includes(status);
+  const error = ["error", "legacy", "resumeFailed", "cancelFailed", "cleanupFailed"].includes(status);
   const text = error ? "!" : status === "waiting" ? "…" :
     ["queued", "accepted"].includes(status) ? "✓" : "";
   await Promise.all([
@@ -78,23 +78,56 @@ api.contextMenus.onClicked.addListener(({menuItemId, linkUrl}, tab) => {
 });
 
 api.runtime.onMessage.addListener((request, sender, respond) => {
-  if (sender.id !== api.runtime.id || request?.op !== "send") return;
-  send(request.url).then(respond);
+  if (sender.id !== api.runtime.id || sender.tab?.incognito) return;
+  if (request?.op === "linkClick" && sender.tab && sender.frameId === 0 &&
+      validLink(sender.url) && validLink(request.url)) {
+    interceptLink(request, sender.url).then(respond);
+  } else if (request?.op === "send" && sender.url === api.runtime.getURL("popup.html")) {
+    send(request.url).then(respond);
+  } else return;
   return true;
 });
 
-// Keep the MV3 worker alive while the desktop asks for confirmation. Only
-// "accepted" authorizes cancellation. Older hosts cannot queue the link field.
+function stopBrowser(status) {
+  return status === "accepted" || status === "cancelled";
+}
+
+let clickId = 0;
+async function interceptLink({url, name}, referrer) {
+  const id = "click-" + ++clickId;
+  const item = {id, url, referrer};
+  const filename = typeof name === "string" && /^[^\\/:*?"<>|\x00-\x1f\x7f]{1,240}$/.test(name) &&
+    !/[. ]$/.test(name) ? name : "";
+  let status;
+  try {
+    if (await eligible(item)) {
+      held.set(id, item);
+      void report("waiting");
+      status = await decide(item, url, filename, 0);
+    }
+  } catch { status = "error"; }
+  finally { held.delete(id); }
+  if (!stopBrowser(status)) {
+    // Downloads started by this extension are excluded from the pause fallback.
+    try { await api.downloads.download(filename ? {url, filename} : {url}); }
+    catch { status = "resumeFailed"; }
+  }
+  if (status) await report(status);
+}
+
+// Before the host acknowledges the offer, a missing host leaves the browser
+// in charge. Once pending, only an explicit return can start the browser.
 function review(item, link, name, size) {
   return new Promise(resolve => {
     const port = api.runtime.connectNative(host);
+    let offered = false;
     const timer = setTimeout(() => finish("error"), 160000);
     function finish(status) {
       if (pending.get(item.id) !== finish) return;
       pending.delete(item.id);
       clearTimeout(timer);
       port.disconnect();
-      resolve(status);
+      resolve(offered && status !== "returned" && status !== "accepted" ? "cancelled" : status);
     }
     pending.set(item.id, finish);
     port.onDisconnect.addListener(() => {
@@ -102,7 +135,12 @@ function review(item, link, name, size) {
       finish("error");
     });
     port.onMessage.addListener(async reply => {
+      if (reply?.status === "pending") {
+        offered = true;
+        return;
+      }
       if (reply?.status === "verify") {
+        offered = true;
         try {
           const active = await current(item.id);
           const holding = typeof item.id === "string" ? held.get(item.id) === item :
@@ -111,10 +149,10 @@ function review(item, link, name, size) {
         } catch { finish("error"); }
         return;
       }
-      if (["accepted", "returned", "offline"].includes(reply?.status)) finish(reply.status);
+      if (["accepted", "returned", "cancelled", "offline"].includes(reply?.status)) finish(reply.status);
       else finish(reply?.queued === false ? "legacy" : "error");
     });
-    try { port.postMessage({op: "capture", link, name, verify: true, launch: true,
+    try { port.postMessage({op: "review", link, name, verify: true, launch: true,
       size: Number.isSafeInteger(size) && size > 0 ? size : 0}); }
     catch { finish("error"); }
   });
@@ -144,8 +182,7 @@ async function decide(item, link, name, size) {
   const key = JSON.stringify([item.url, link, item.referrer, name, size]);
   const previous = reviews.get(key);
   if (previous && Date.now() - previous.start <= 1500) {
-    const result = await previous.answer;
-    return result === "accepted" ? "accepted" : "returned";
+    return previous.answer;
   }
   const entry = {start: Date.now(), answer: review(item, link, name, size)};
   reviews.set(key, entry);
@@ -182,6 +219,23 @@ async function firefoxReady(id) {
   return false;
 }
 
+// Never erase by URL or touch the file. A cancellation can take a moment
+// to become visible. Keep the entry if completion or another failure won.
+async function eraseCancelled(id, link) {
+  for (let i = 0; i < 10; ++i) {
+    const [item] = await api.downloads.search({id});
+    if (!item) return true;
+    if (item.id !== id || (item.finalUrl || item.url) !== link || item.state === "complete") return false;
+    if (item.state === "interrupted" && !item.paused) {
+      if (item.error && item.error !== "USER_CANCELED") return false;
+      await api.downloads.erase({id});
+      return true;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 async function captureOnce(item) {
   const link = item.finalUrl || item.url;
   if (item.state !== "in_progress" || item.paused || item.incognito || item.byExtensionId ||
@@ -211,12 +265,15 @@ async function captureOnce(item) {
     if (!paused) return;
   }
   try {
-    if (await current(id)) {
-      if (status === "accepted") await api.downloads.cancel(id);
-      else await api.downloads.resume(id);
+    const active = await current(id);
+    if (active && (active.finalUrl || active.url) === link) {
+      if (stopBrowser(status)) {
+        await api.downloads.cancel(id);
+        if (!await eraseCancelled(id, link).catch(() => false)) status = "cleanupFailed";
+      } else await api.downloads.resume(id);
     }
   } catch {
-    status = status === "accepted" ? "cancelFailed" : "resumeFailed";
+    status = stopBrowser(status) ? "cancelFailed" : "resumeFailed";
   }
   await report(status);
 }
@@ -254,6 +311,8 @@ function attachmentName(header) {
 async function holdAttachment(details) {
   const {url, requestId, method, statusCode, incognito, responseHeaders = []} = details;
   if (incognito || statusCode !== 200 || !validLink(url)) return {};
+  const {earlySites = []} = await api.storage.local.get("earlySites");
+  if (!earlySites.includes(new URL(url).hostname)) return {};
   const header = name => responseHeaders.find(h => h.name.toLowerCase() === name)?.value || "";
   const disposition = header("content-disposition");
   if (!/^attachment(?:;|$)/i.test(disposition.trim())) return {};
@@ -270,7 +329,7 @@ async function holdAttachment(details) {
   } catch { status = "error"; }
   finally { held.delete(id); }
   void report(status);
-  return status === "accepted" ? {cancel: true} : releaseResponse(url, id);
+  return stopBrowser(status) ? {cancel: true} : releaseResponse(url, id);
 }
 
 function responseEnded({requestId}) {

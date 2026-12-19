@@ -138,8 +138,8 @@ void writeFrame(const Json& message) {
     std::cout.write(reinterpret_cast<char*>(&length), sizeof(length)) << reply << std::flush;
 }
 
-// A browser download is only cancelled after the UI has confirmed it and
-// the engine has taken it. A closed desktop or expired offer means resume.
+// Explicit browser handback and engine acceptance have separate receipts.
+// A missing receipt after handoff (close, timeout, or failure) means cancel.
 Json captureDownload(const fs::path& root, const Json& request) {
     if (!DesktopInstance::running(root)) return {{"status", "offline"}};
     DesktopInstance::allowActivation(root);
@@ -149,16 +149,21 @@ Json captureDownload(const fs::path& root, const Json& request) {
     auto checking = fs::path(offer).replace_extension(".checking");
     auto taking = fs::path(offer).replace_extension(".taking");
     auto accepted = fs::path(offer).replace_extension(".accepted");
+    auto browser = fs::path(offer).replace_extension(".browser");
+    const bool split = request.at("op") == "review";
+    if (split) writeFrame({{"status", "pending"}});
+    const auto cancelled = split ? "cancelled" : "returned";
     auto limit = std::chrono::steady_clock::now() + 120s;
     while (fs::exists(offer)) {
         if (std::chrono::steady_clock::now() >= limit || !DesktopInstance::running(root)) {
-            if (fs::remove(offer)) return {{"status", "returned"}};
+            if (fs::remove(offer)) return {{"status", cancelled}};
             break;
         }
         std::error_code ec;
         fs::last_write_time(offer, fs::file_time_type::clock::now(), ec);
         std::this_thread::sleep_for(150ms);
     }
+    if (fs::remove(browser)) return {{"status", "returned"}};
     if (name && fs::exists(checking)) {
         bool holding = false;
         try {
@@ -169,28 +174,29 @@ Json captureDownload(const fs::path& root, const Json& request) {
         if (holding) fs::rename(checking, taking, ec);
         if (!holding || ec) {
             fs::remove(checking, ec);
-            return {{"status", "returned"}};
+            return {{"status", cancelled}};
         }
     }
     // Once claimed, give the engine time to reply even at the review deadline.
     auto launched = std::chrono::steady_clock::now() + 30s;
     while (fs::exists(taking) && std::chrono::steady_clock::now() < launched)
         std::this_thread::sleep_for(100ms);
-    return {{"status", fs::remove(accepted) ? "accepted" : "returned"}};
+    return {{"status", fs::remove(accepted) ? "accepted" : cancelled}};
 }
 
 Json browserRequest(const fs::path& root, const fs::path& program, const Json& request) {
     auto op = request.value("op", std::string("send"));
     if (op == "ping") return {{"protocol", 1}, {"running", DesktopInstance::running(root)}};
-    if ((op == "capture" || op == "send") && request.value("launch", false) &&
-        valid(request.at(op == "capture" ? "link" : "url").get<std::string>()) &&
-        !DesktopInstance::running(root) && desktop::launch(program, op == "capture")) {
+    const bool capture = op == "capture" || op == "review";
+    if ((capture || op == "send") && request.value("launch", false) &&
+        valid(request.at(capture ? "link" : "url").get<std::string>()) &&
+        !DesktopInstance::running(root) && desktop::launch(program, capture)) {
         auto deadline = std::chrono::steady_clock::now() + 8s;
         while (!DesktopInstance::running(root) && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(80ms);
     }
     // Use a distinct field so a v0.1.1 host cannot queue an unconfirmed capture.
-    if (op == "capture") return captureDownload(root, request);
+    if (capture) return captureDownload(root, request);
     if (op != "send") throw std::invalid_argument("Unknown operation");
     submit(root, request.at("url").get<std::string>());
     std::error_code ec;

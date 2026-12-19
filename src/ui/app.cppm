@@ -372,7 +372,11 @@ View NewTask(ModelPtr model) {
           .indication = feedback(c.primary)}),
         Button(UseString(model->reviewing.empty() ? msg::cancel :
             model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
-          if (captured && model->window) model->window->Close();
+          if (captured && model->window) {
+            if (model->capture.empty()) return;
+            service->dismiss(std::exchange(model->reviewing, {}), std::exchange(model->capture, {}), true);
+            model->window->Close();
+          }
           else model->leaveForm(true);
         })),
       Button(UseString(msg::start)).OnClick([=] {

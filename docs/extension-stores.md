@@ -29,7 +29,7 @@
 
 ### 中文介绍
 
-在浏览器里点击下载，在独立窗口选择文件名和保存位置。你可以选择用 Rivulo 下载，也可以交还浏览器。开启自动接管后，普通 HTTP(S) 下载会暂时停下，等你确认。桌面端接收任务后，扩展才取消原下载。接收失败或两分钟内没有确认，原请求将交还浏览器。
+在浏览器里点击下载，在独立窗口选择文件名和保存位置。你可以选择用 Rivulo 下载，也可以交还浏览器。开启自动接管后，扩展在点击时识别明确的下载链接，其他下载尝试暂停等待确认。关窗、Esc 或两分钟未确认即取消。只有选择「用浏览器下载」才会交还浏览器。扩展只清理本次由它取消的下载记录。
 
 点击扩展图标检查连接、跳过下一次下载或排除网站。也可粘贴网址，或右键点击网页链接发送给 Rivulo。扩展将完整链接、建议文件名和已知大小传给本机应用。自动接管默认关闭，排除隐私窗口。需要登录、表单提交或含有敏感令牌的下载建议留在浏览器。
 
@@ -37,7 +37,7 @@
 
 ### English description
 
-Choose a filename and folder in a separate Rivulo window or leave the download with your browser. When you enable automatic capture, ordinary HTTP(S) downloads pause for confirmation. The extension cancels the original only after the desktop accepts the task. If handoff fails or you do not confirm within two minutes, the browser can continue.
+Choose a filename and folder in a separate Rivulo window or leave the download with your browser. With automatic capture enabled, the extension intercepts recognizable file links on click and tries to pause other downloads. Closing the window, pressing Esc or waiting two minutes cancels. Choose Use browser to start or resume a browser download. The extension clears only the download entry it cancelled for this request.
 
 Check the connection, skip the next download or exclude sites from the toolbar. You can also paste a URL or right-click a link to send it manually. The extension passes the complete link, suggested filename and known size to the desktop app on this computer. Automatic capture is off initially and excludes private windows. Keep sensitive, form-based and session-dependent downloads in your browser.
 
@@ -53,18 +53,19 @@ Requires a separate Rivulo desktop installation. Configure the local connection 
 
 | 权限 | 审核理由 |
 | --- | --- |
-| downloads | Detect eligible downloads, pause them, check that the original is still held, then cancel or resume that exact item. |
+| downloads | Detect eligible downloads, pause them, check that the original is still held, then cancel or resume that exact item. Clear its cancelled entry by ID. Start a browser download when requested or when the host is unavailable before handoff. |
+| HTTP(S) content script | Identify user clicks on explicit download links in top-level pages with capture enabled. No remote code or page scraping. |
 | nativeMessaging | Contact the local Rivulo host for connection checks, manual sending, startup and confirmation. |
 | contextMenus | Offer a user-initiated action on HTTP(S) links. |
 | storage | Keep capture consent, exclusions, last result and a single-use bypass locally. |
-| Firefox 可选 webRequest、webRequestBlocking 及用户选择的 HTTPS 主机 | Check the status, method and attachment metadata for authorized top-level requests. Hold the original response until the desktop decides. No cookie forwarding or content scripts. |
+| Firefox 可选 webRequest、webRequestBlocking 及用户选择的 HTTPS 主机 | Check the status, method and attachment metadata for authorized top-level requests. Hold the original response until the desktop decides. No cookie forwarding. |
 
 对照[Chrome 披露要求](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq)、[Edge 表单](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)和[Mozilla 数据分类](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)填写。浏览器访问记录、下载活动、网页链接和相关元数据可能含个人信息。完整 URL 的查询参数可能含临时授权信息。按实际处理范围确认认证信息类别，不要仅因发往本机就选择不传输。无广告、分析、远程代码或数据出售。
 
 ## Reviewer notes
 
 1. Install the matching Rivulo desktop build supplied with the submission. No account or payment is required. In Settings → Browser extensions, choose your browser and register the native host via Quick install. Ignore the unpacked loading instructions if the review extension is already installed.
-2. Open the extension, check its connection and enable automatic capture. Use a normal desktop browsing window. Click an ordinary public file, for example the ZIP download of the Rivulo repository on GitHub. In the separate window choose Use browser and check that the original continues.
-3. Repeat and choose Start download. Check that the desktop receives one task and the browser cancels its original. A cancelled browser history entry is expected. Repeat with a duplicate name and check the original file stays intact.
+2. Open the extension, check its connection and enable automatic capture. Use a normal desktop browsing window. Click an ordinary public file, for example the ZIP download of the Rivulo repository on GitHub. In the separate window choose Use browser and check that the browser downloads once.
+3. Repeat and choose Start download. Check that the desktop receives one task and there is no new browser download entry. Close a new confirmation to cancel. Downloads detected late may appear briefly before their cancelled entry is cleared. Repeat with a duplicate name and check the original file stays intact.
 4. Try the one-time bypass, exclusions, a private window and turning capture off. Manual links should still be queued for desktop review in a normal window. Exit Rivulo, then try an eligible download with capture enabled to test automatic startup.
-5. On Firefox only, optionally authorize an HTTPS file host in the popup, then open a direct attachment on that host in a top-level tab. Test both decisions, revoke access and try again. A file that requires cookies or a POST body may need to stay in the browser.
+5. On Firefox only, optionally authorize an HTTPS file host in the popup, then open a direct attachment on that host in a top-level tab. Test all three decisions, revoke access and try again. A file that requires cookies or a POST body may need to stay in the browser.

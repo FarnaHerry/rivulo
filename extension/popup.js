@@ -104,9 +104,11 @@ async function drawSites() {
   list("domains", domains, host => saveDomains(domains.filter(d => d !== host)));
   if (!firefox) return;
   field("early").hidden = false;
-  const {origins = []} = await api.permissions.getAll();
-  list("sites", origins.filter(o => o.startsWith("https://")).map(o => new URL(o).hostname),
-    host => api.permissions.remove({origins: ["https://" + host + "/*"]}));
+  const {earlySites = []} = await api.storage.local.get("earlySites");
+  list("sites", earlySites, async host => {
+    await api.storage.local.set({earlySites: earlySites.filter(site => site !== host)});
+    await api.permissions.remove({origins: ["https://" + host + "/*"]});
+  });
 }
 
 for (const id of ["exclude", "allow"]) {
@@ -125,6 +127,8 @@ for (const id of ["exclude", "allow"]) {
           permissions: ["webRequest", "webRequestBlocking"], origins: ["https://" + host + "/*"]
         });
         if (!ok) return result("denied");
+        const {earlySites = []} = await api.storage.local.get("earlySites");
+        await api.storage.local.set({earlySites: [...new Set([...earlySites, host])]});
       }
       input.value = "";
       result("");

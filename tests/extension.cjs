@@ -8,7 +8,7 @@ const url = "https://cdn.example.test/download?id=1";
 const event = () => ({addListener(f) { this.fire = f; }, hasListener(f) { return this.fire === f; }});
 
 function browser(chromium) {
-  const prefs = {consent: true, enabled: true};
+  const prefs = {consent: true, enabled: true, earlySites: ["cdn.example.test"]};
   const store = {
     async get() { return {...prefs}; },
     async remove(key) { delete prefs[key]; },
@@ -29,14 +29,23 @@ function browser(chromium) {
       calls.push("pause" + id);
     },
     async resume(id) { items.get(id).paused = false; calls.push("resume" + id); },
-    async cancel(id) { calls.push("cancel" + id); }
+    async cancel(id) {
+      calls.push("cancel" + id);
+      Object.assign(items.get(id), {paused:false, state:"interrupted", error:"USER_CANCELED"});
+    },
+    async erase(query) {
+      assert.deepEqual(Object.keys(query), ["id"]);
+      calls.push("erase" + query.id);
+      items.delete(query.id);
+    },
+    async download({url}) { calls.push("download " + url); }
   };
   const api = {
     downloads, storage:{local:store,session:store}, i18n:{getMessage:k=>k},
     action:{setBadgeText(){},setBadgeBackgroundColor(){},setTitle(){}},
     contextMenus:{onClicked:event()}, permissions:{onAdded:event(),contains:async()=>true},
     webRequest:{onHeadersReceived:event(),onErrorOccurred:event()},
-    runtime:{getManifest:()=>chromium ? {} : {browser_specific_settings:{gecko:{}}},
+    runtime:{id:"rivulo",getURL:path=>"extension://rivulo/"+path,getManifest:()=>chromium ? {} : {browser_specific_settings:{gecko:{}}},
       async sendNativeMessage() { return {protocol:1}; },
       onMessage:event(),onInstalled:event(),connectNative(){
       const port = {onMessage:event(),onDisconnect:event(),disconnect(){},
@@ -79,7 +88,7 @@ async function main() {
   assert.equal(ports[0].last.holding,true);
   ports[0].onMessage.fire({status:"accepted"});
   await pair;
-  assert.deepEqual(calls.sort(),["cancel2","cancel3","pause2","pause3"]);
+  assert.deepEqual(calls.sort(),["cancel2","cancel3","erase2","erase3","pause2","pause3"]);
   const changed=create(4);
   await tick();
   items.get(4).paused=false;
@@ -92,6 +101,57 @@ async function main() {
   await failed;
   assert.equal(calls.at(-1),"resume5");
 
+  const closed=create(10);
+  await tick();
+  ports.at(-1).onMessage.fire({status:"cancelled"});
+  await closed;
+  assert.deepEqual(calls.slice(-2),["cancel10","erase10"]);
+  const disconnected=create(11);
+  await tick();
+  ports.at(-1).onMessage.fire({status:"pending"});
+  ports.at(-1).onDisconnect.fire();
+  await disconnected;
+  assert.deepEqual(calls.slice(-2),["cancel11","erase11"]);
+  const returned=create(12);
+  await tick();
+  ports.at(-1).onMessage.fire({status:"pending"});
+  ports.at(-1).onMessage.fire({status:"returned"});
+  await returned;
+  assert.equal(calls.at(-1),"resume12");
+  for (const [id,cancel] of [
+    [13,async()=>{ throw Error("cancel failed"); }],
+    [14,async()=>Object.assign(items.get(14), {paused:false,state:"complete"})],
+    [15,async()=>Object.assign(items.get(15), {paused:false,state:"interrupted",error:"NETWORK_FAILED"})]
+  ]) {
+    api.downloads.cancel=cancel;
+    const action=create(id);
+    await tick();
+    ports.at(-1).onMessage.fire({status:"accepted"});
+    await action;
+    assert.equal(calls.at(-1),"pause"+id);
+    assert.ok(items.has(id));
+  }
+
+  const direct=browser(true);
+  const sender={id:"rivulo",tab:{},frameId:0,url:"https://example.test/"};
+  const click={op:"linkClick",url,name:"../unsafe.zip"};
+  const send=direct.api.runtime.onMessage.fire;
+  for (const bad of [{tab:{incognito:true}},{frameId:2},{id:"other"}])
+    assert.equal(send(click,{...sender,...bad},()=>{}),undefined);
+  assert.equal(send({op:"send",url},sender,()=>{}),undefined);
+  for (const status of ["accepted","cancelled","returned"]) {
+    const answer=new Promise(resolve=>send(click,sender,resolve));
+    await tick();
+    const port=direct.ports.at(-1);
+    assert.equal(port.last.op,"review");
+    assert.equal(port.last.name,"");
+    assert.deepEqual(direct.calls,[]);
+    port.onMessage.fire({status:"pending"});
+    port.onMessage.fire({status});
+    await answer;
+  }
+  assert.deepEqual(direct.calls,["download "+url]);
+
   const ff=browser(false);
   await tick();
   const headers=ff.api.webRequest.onHeadersReceived;
@@ -99,6 +159,8 @@ async function main() {
     {name:"Content-Disposition",value:"attachment; filename*=UTF-8''test%20file.txt"},
     {name:"Content-Length",value:"123"}]};
   await headers.fire({...response,incognito:true});
+  assert.equal(ff.ports.length,0);
+  await headers.fire({...response,url:"https://other.test/file"});
   assert.equal(ff.ports.length,0);
   const review=headers.fire(response);
   await tick();
@@ -130,6 +192,10 @@ async function main() {
   ff.create(9);
   await tick();
   assert.deepEqual(ff.calls,["pause8","resume8"]);
+  const cancel=headers.fire({...response,requestId:"d"});
+  await tick();
+  ff.ports.at(-1).onMessage.fire({status:"cancelled"});
+  assert.equal((await cancel).cancel,true);
   console.log("Extension handoff, filters, bypass, duplicate and Firefox fallback checks passed");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

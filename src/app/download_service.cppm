@@ -96,10 +96,13 @@ export class DownloadService {
         }
     }
 
-    void acknowledge(const std::string& url, const fs::path& capture) {
+    void acknowledge(const std::string& url, const fs::path& capture, bool useBrowser) {
         auto& current = capture.empty() ? proposal_ : browser_;
         if (!current || current->url != url || (!capture.empty() && current->file != capture)) return;
-        fs::remove(current->file);
+        // Only the explicit browser button may release this specific request.
+        if (useBrowser && !capture.empty())
+            fs::rename(current->file, fs::path(capture).replace_extension(".browser"));
+        else fs::remove(current->file);
         current.reset();
     }
 
@@ -384,8 +387,8 @@ public:
         });
     }
 
-    void dismiss(std::string url, fs::path capture = {}) {
-        post([this, url = std::move(url), capture] { acknowledge(url, capture); });
+    void dismiss(std::string url, fs::path capture = {}, bool useBrowser = false) {
+        post([this, url = std::move(url), capture, useBrowser] { acknowledge(url, capture, useBrowser); });
     }
 
     void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}, fs::path capture = {}) {

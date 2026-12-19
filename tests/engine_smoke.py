@@ -156,7 +156,7 @@ class EngineTest(unittest.TestCase):
         for variant in [manifest, firefox]:
             self.assertEqual(variant["action"]["default_popup"], "popup.html")
             self.assertEqual(set(variant["permissions"]), {"nativeMessaging", "contextMenus", "downloads", "storage"})
-            for name in ["popup.html", "popup.css", "popup.js", "background.js"]:
+            for name in ["popup.html", "popup.css", "popup.js", "background.js", "links.js"]:
                 self.assertTrue((ROOT / "extension" / name).is_file())
                 self.assertIn('"' + name + '"', (ROOT / "src/app/desktop.cppm").read_text("utf8"))
         self.assertEqual(firefox["icons"], manifest["icons"])
