@@ -18,7 +18,16 @@ function browser(chromium) {
   const downloads = {
     onCreated:event(), onChanged:event(), onDeterminingFilename:chromium ? event() : null,
     async search({id}) { return [items.get(id)]; },
-    async pause(id) { items.get(id).paused = true; calls.push("pause" + id); },
+    async pause(id) {
+      const item = items.get(id);
+      item.paused = true;
+      if (!chromium) {
+        item.state = "interrupted";
+        item.error = "USER_CANCELED";
+        downloads.onChanged.fire({id, state:{current:"interrupted"}, paused:{current:true}});
+      }
+      calls.push("pause" + id);
+    },
     async resume(id) { items.get(id).paused = false; calls.push("resume" + id); },
     async cancel(id) { calls.push("cancel" + id); }
   };
@@ -27,7 +36,9 @@ function browser(chromium) {
     action:{setBadgeText(){},setBadgeBackgroundColor(){},setTitle(){}},
     contextMenus:{onClicked:event()}, permissions:{onAdded:event(),contains:async()=>true},
     webRequest:{onHeadersReceived:event(),onErrorOccurred:event()},
-    runtime:{onMessage:event(),onInstalled:event(),connectNative(){
+    runtime:{getManifest:()=>chromium ? {} : {browser_specific_settings:{gecko:{}}},
+      async sendNativeMessage() { return {protocol:1}; },
+      onMessage:event(),onInstalled:event(),connectNative(){
       const port = {onMessage:event(),onDisconnect:event(),disconnect(){},
         postMessage(data) { this.last=data; }};
       ports.push(port);
@@ -37,7 +48,7 @@ function browser(chromium) {
   const ctx = {chrome:api,URL,clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref()};
   vm.runInNewContext(source,ctx);
   function create(id, extra={}) {
-    const item={id,url,state:"in_progress",paused:false,danger:"safe",filename:"/private/a.txt",totalBytes:42,...extra};
+    const item={id,url,state:"in_progress",paused:false,danger:"safe",filename:"/private/a.txt",totalBytes:42,bytesReceived:10,...extra};
     items.set(id,item);
     if (!chromium) return downloads.onCreated.fire({...item});
     return new Promise(resolve=>downloads.onDeterminingFilename.fire({...item},resolve));
@@ -109,8 +120,14 @@ async function main() {
   await tick();
   assert.deepEqual(ff.calls,[]);
   ff.create(8);
-  await tick();
+  await new Promise(resolve=>setTimeout(resolve,150));
+  await ff.ports[2].onMessage.fire({status:"verify"});
+  assert.equal(ff.ports[2].last.holding,true);
   ff.ports[2].onMessage.fire({status:"returned"});
+  await tick();
+  assert.deepEqual(ff.calls,["pause8","resume8"]);
+  ff.api.runtime.sendNativeMessage=async()=>{throw Error("no host")};
+  ff.create(9);
   await tick();
   assert.deepEqual(ff.calls,["pause8","resume8"]);
   console.log("Extension handoff, filters, bypass, duplicate and Firefox fallback checks passed");

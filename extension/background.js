@@ -7,6 +7,7 @@ const reviews = new Map();
 const held = new Map();
 const fallback = new Map();
 const once = api.storage.session ?? api.storage.local;
+const firefox = !!api.runtime.getManifest().browser_specific_settings?.gecko;
 
 function excluded(host, domains) {
   const normalized = host.toLowerCase().replace(/\.$/, "");
@@ -121,14 +122,20 @@ function review(item, link, name, size) {
 
 // If a user acts on the browser's download, relinquish it immediately.
 api.downloads.onChanged.addListener(delta => {
-  if (delta.paused?.current === false || (delta.state && delta.state.current !== "in_progress"))
-    pending.get(delta.id)?.("returned");
+  const finish = pending.get(delta.id);
+  if (!finish) return;
+  if (delta.paused?.current === false || delta.state?.current === "complete") finish("returned");
+  else if (delta.state?.current === "interrupted")
+    void current(delta.id).then(active => { if (!active) finish("returned"); }, () => finish("returned"));
 });
 
 async function current(id) {
   if (typeof id === "string") return held.get(id);
   const [item] = await api.downloads.search({id});
-  return item?.state === "in_progress" && item.paused ? item : null;
+  // Firefox represents a successful pause as interrupted + paused, often
+  // with USER_CANCELED. The paused flag distinguishes a real cancellation.
+  return item?.paused && (item.state === "in_progress" ||
+    (firefox && item.state === "interrupted")) ? item : null;
 }
 
 // Coalesce a double click only while the first decision is pending. Never
@@ -156,6 +163,25 @@ function pageSave(mime) {
   return /^(text\/html|application\/xhtml\+xml|multipart\/related)(;|$)/i.test(mime || "");
 }
 
+// Firefox pause() cancels the transfer and relies on partial data to resume.
+// Leave very small files and missing hosts alone, before touching the request.
+async function firefoxReady(id) {
+  try {
+    const reply = await api.runtime.sendNativeMessage(host, {op: "ping"});
+    if (reply?.protocol !== 1) throw Error();
+  } catch {
+    await report("error");
+    return false;
+  }
+  for (let i = 0; i < 20; ++i) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const [item] = await api.downloads.search({id});
+    if (item?.state !== "in_progress" || item.paused || item.danger !== "safe") return false;
+    if (item.bytesReceived > 0 && item.bytesReceived !== item.totalBytes) return true;
+  }
+  return false;
+}
+
 async function captureOnce(item) {
   const link = item.finalUrl || item.url;
   if (item.state !== "in_progress" || item.paused || item.incognito || item.byExtensionId ||
@@ -165,10 +191,15 @@ async function captureOnce(item) {
   let status = "error";
   try {
     if (pageSave(item.mime) || consumeFallback(link) || !await eligible(item)) return;
+    if (firefox && !await firefoxReady(id)) return;
     await api.downloads.pause(id);
     paused = true;
     const active = await current(id);
-    if (!active) return;
+    if (!active) {
+      if (firefox && (await api.downloads.search({id}))[0]?.state === "interrupted")
+        await report("resumeFailed");
+      return;
+    }
     if (active.danger === "safe" && !pageSave(active.mime) && (active.finalUrl || active.url) === link) {
       void report("waiting");
       // The native host only receives a leaf name, never the browser's download directory.
