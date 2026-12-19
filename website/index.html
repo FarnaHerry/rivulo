@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rivulo · 下载与安装</title>
+<link rel="icon" href="rivulo.png">
+<style>
+:root{--bg:#f4f8ff;--ink:#112440;--muted:#465c76;--brand:#095cbe;--card:white;--line:#d6e2f4;--soft:#e2efff}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1626;--ink:#f3f7ff;--muted:#b1c1d8;--brand:#74c7ff;--card:#152339;--line:#31425d;--soft:#203e60}}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 clamp(1rem,4vw,3rem);max-width:68rem;background:var(--bg);color:var(--ink);font:1rem/1.65 system-ui,sans-serif}
+a{color:var(--brand);text-underline-offset:.22em}
+:focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+header,footer,.brand,.meta,.terminal,.file{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header,footer,.file{justify-content:space-between}
+header{padding:1.25rem 0;border-bottom:1px solid var(--line)}
+.brand{font-size:1.4rem;font-weight:750;gap:.6rem}
+h1{font-size:clamp(2rem,5vw + .5rem,3.6rem);line-height:1.2;letter-spacing:-.04em;margin:.85rem 0}
+h2{font-size:1.4rem;margin:0}
+p,small,footer,.meta{color:var(--muted)}
+p{margin:.65rem 0 1.1rem}
+.hero{padding:clamp(2rem,5vw,4rem) 0 1.2rem}
+.tag{font-size:.9rem;font-weight:650;border-radius:2rem;background:var(--soft);color:var(--brand);padding:.3rem .8rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:.75rem}
+.file,.linux{border-radius:1rem;background:var(--card);border:1px solid var(--line)}
+.file{gap:.35rem;padding:1rem 1.2rem;text-decoration:none;color:var(--ink);font-weight:620}
+.file:hover{border-color:var(--brand)}
+.file span:before{content:'↓';color:var(--brand);margin-right:.7rem}
+small{font-size:.83rem;font-weight:450}
+.linux{margin:2rem 0 1.5rem;padding:clamp(1rem,3.5vw,2rem)}
+.terminal{background:#0e203a;color:#e7f4ff;border-radius:.75rem;padding:.85rem 1rem}
+code{font: .93rem/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+.terminal code{flex:1 1 20rem;min-width:0}
+button{border:0;border-radius:.55rem;background:#9edcff;color:#062340;font:inherit;font-weight:600;padding:.45rem .9rem;min-height:2.6rem;cursor:pointer}
+.meta{font-size:.92rem;gap:.6rem 1rem;margin-top:1rem}
+summary{cursor:pointer;color:var(--brand);padding:.55rem 0}
+footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="rivulo.png" width="44" height="44" alt="">Rivulo</div>
+<a href="https://github.com/FarnaHerry/rivulo">GitHub ↗</a></header>
+<main>
+<section class="hero"><span class="tag">稳定版 · v@VERSION@</span>
+<h1>下载 Rivulo</h1>
+<p>开源桌面下载器，内置 aria2-next。支持断点续传、批量管理和浏览器发送链接。</p>
+<a href="#linux">通过 Linux 软件源安装 ↓</a></section>
+<section aria-label="直接下载">
+<div class="grid">
+@CARDS@
+</div>
+<div class="meta">Windows 和 Linux 为 x86_64
+<a href="downloads/v@VERSION@/SHA256SUMS">SHA256SUMS</a>
+<a href="downloads/v@VERSION@/SHA256SUMS.asc">校验文件签名</a>
+<a href="https://github.com/FarnaHerry/rivulo/releases/tag/v@VERSION@">发行说明 ↗</a></div>
+</section>
+<section class="linux" id="linux">
+<h2>跟随系统更新</h2>
+<p>在 Ubuntu、Debian 或使用 DNF 的 Fedora 上，先准备 curl 和 GnuPG。运行下方命令会校验公钥指纹、添加 Rivulo 软件源并安装。此后执行系统更新即可获取新版本。</p>
+<div class="terminal"><code id="command">curl -fsSL @BASE@/setup-repo.sh | sudo bash</code>
+<button type="button" hidden>复制命令</button></div>
+<div aria-live="polite" id="status"></div>
+<div class="meta"><a href="rivulo.asc">签名公钥</a><code>@KEY@</code><a href="setup-repo.sh">查看脚本</a></div>
+<details><summary>仅添加软件源、更新或移除</summary>
+<p>下载脚本并检查内容后，可选择只配置软件源。</p>
+<code>curl -fsSLO @BASE@/setup-repo.sh<br>sudo bash setup-repo.sh --repo-only</code>
+<p>APT 系统执行 <code>sudo apt update &amp;&amp; sudo apt install rivulo</code>，DNF 系统执行 <code>sudo dnf install rivulo</code>。后续使用 <code>sudo apt upgrade</code> 或 <code>sudo dnf upgrade</code> 更新。</p>
+<p>运行 <code>sudo bash setup-repo.sh --uninstall</code> 移除软件源配置，保留已安装的软件和 RPM 密钥环。</p>
+</details>
+<p>Linux 需要 glibc 2.39+、GTK 4.14+、libepoxy 和 libsoup 3。上方为原始发行文件，DNF 软件源另提供签名 RPM。Windows 安装包未签名，macOS 使用临时签名且未公证。</p>
+</section>
+</main>
+<footer><span>Rivulo · MIT</span><a href="https://github.com/FarnaHerry/rivulo/blob/v@VERSION@/README.md">安装与扩展使用指南 ↗</a></footer>
+<script>
+const button = document.querySelector('button')
+const statusText = document.getElementById('status')
+let timer
+if (navigator.clipboard?.writeText) button.hidden = false
+button.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById('command').textContent)
+    statusText.textContent = '命令已复制'
+  } catch {
+    statusText.textContent = '复制失败，请手动选择命令复制'
+  }
+  clearTimeout(timer)
+  timer = setTimeout(() => { statusText.textContent = '' }, 3500)
+})
+</script>
+</body>
+</html>

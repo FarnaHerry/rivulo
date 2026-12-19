@@ -8,7 +8,7 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/FarnaHerry/rivulo/releases/latest) 下载对应平台的文件和 `SHA256SUMS`。也可在 [Linux 下载页](https://farnaherry.github.io/rivulo/) 获取 DEB 和 RPM。安装包与压缩包都包含单独运行的 aria2-next，无需安装开发工具。
+从 [下载页](https://farnaherry.github.io/rivulo/) 或 [GitHub Releases](https://github.com/FarnaHerry/rivulo/releases/latest) 下载对应平台的文件和 `SHA256SUMS`。安装包与压缩包都包含单独运行的 aria2-next，无需安装开发工具。
 
 | 系统 | 发行格式与使用方式 |
 | --- | --- |
@@ -16,7 +16,17 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 | macOS Apple Silicon | 解压 ZIP 后将 Rivulo.app 移入「应用程序」 |
 | Linux x86_64 | 使用本地包管理器安装 DEB 或 RPM，或解压 tar.gz 后运行 Rivulo/rivulo，也可给 AppImage 添加执行权限后运行 |
 
-Linux 以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。压缩包与 AppImage 也需要系统的 GTK 4、libepoxy、libsoup 3 和桌面字体。缺少 FUSE 时可用 `--appimage-extract-and-run`。Windows 未进行发布者签名，macOS 使用临时签名且未公证，系统可能提示或拦截。DEB、RPM 提供单文件下载和校验值。
+Linux 以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。压缩包与 AppImage 也需要系统的 GTK 4、libepoxy、libsoup 3 和桌面字体。缺少 FUSE 时可用 `--appimage-extract-and-run`。Windows 未进行发布者签名，macOS 使用临时签名且未公证，系统可能提示或拦截。
+
+### Linux 软件源
+
+在兼容的 x86_64 Ubuntu、Debian 或 Fedora 上准备 curl 和 GnuPG，检查[安装脚本](https://farnaherry.github.io/rivulo/setup-repo.sh)后运行以下命令。脚本会下载并核对公钥，配置 APT 或 DNF，安装 Rivulo。
+
+```sh
+curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
+```
+
+公钥指纹为 `463B06853640ECA2D99F7BE4DC5045F159EE4EEA`。将末尾改成 `sudo bash -s -- --repo-only` 可只配置源，改成 `sudo bash -s -- --uninstall` 可移除源配置，保留软件及 RPM 密钥环。以后执行 `sudo apt update && sudo apt upgrade` 或 `sudo dnf upgrade` 即可更新。已有单独安装的 DEB 或 RPM 也可以添加源。APT 使用专用 Signed-By 公钥，DNF 同时检查元数据和软件包签名。
 
 在设置页底部点击「查看更新」打开最新发行页。退出程序后更新安装包或替换整个应用目录，保留用户状态目录。此版本不在后台下载或安装更新。
 
@@ -79,6 +89,8 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 维护者可用 `python scripts/fetch_engine.py --update` 获取最新正式版并更新校验清单。更新后检查清单差异、运行引擎版本命令和集成测试。普通构建不会自动升级引擎。
 
 ## 打包
+
+[发布工作流](.github/workflows/pages.yml) 在正式版发布后或手动触发时读取最新稳定版，核对 Release 文件、构建下载页并签名。发布前将全部安装包、扩展、引擎源码和 SHA256SUMS 上传至草稿。签名密钥使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[公钥](packaging/rivulo.asc)。若由不会触发 release 事件的自动化发布，需在 main 上手动运行该工作流。
 
 持续集成在干净的三平台运行器上执行 Release 构建、集成测试和 `python scripts/package.py`。打包脚本需要 Python 3.11+，每次使用只含一个目标构建的干净目录。Linux 发行版用 `mcpp build --release --sysroot path:/` 链接系统 GTK。完整依赖和无显示器的启动方式见 [工作流](.github/workflows/desktop.yml)。产物位于 `target/dist/`。
 

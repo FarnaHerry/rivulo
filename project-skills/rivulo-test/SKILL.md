@@ -28,6 +28,7 @@ description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验�
 
 - 以 `.github/workflows/desktop.yml` 为准，在各目标系统构建和运行 `scripts/package.py`。从发布目录之外启动程序，检查引擎校验值、版本和窗口生命周期。Windows 静默安装测试仅在 GitHub 托管的临时运行器执行。
 - 发布时核对构建提交、资产清单和 SHA-256。引擎为独立程序，附对应上游源码和许可。Pages 的 DEB 和 RPM 应与 Release 逐字节一致。
+- Pages 使用 scripts/publish_pages.py 从正式版重建。单独验证 APT 的 InRelease、DNF 的 repomd.xml.asc 和签名 RPM 副本。用隔离的缓存和密钥环测试，禁止记录私钥或放入 Pages 产物。仓库可用 workflow_dispatch 从 main 重建。
 
 ## 引擎集成验证
 

@@ -1,0 +1,63 @@
+name: Download site and signed repositories
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rivulo-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: (github.event_name == 'release' && !github.event.release.prerelease) || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Install repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm createrepo-c gnupg
+      - name: Verify, sign and build from the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.RIVULO_REPO_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill gpg-agent; rm -rf -- "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          unset SIGNING_KEY
+          python3 scripts/publish_pages.py _site
+          bash -n _site/setup-repo.sh
+      - name: Check the signed APT index with a separate package cache
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/lists/partial"
+          echo "deb [arch=amd64 signed-by=$PWD/_site/rivulo.asc] file:$PWD/_site/apt stable main" > "$RUNNER_TEMP/rivulo.list"
+          opts=(-o Dir::Etc::sourcelist="$RUNNER_TEMP/rivulo.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$RUNNER_TEMP/lists" -o Dir::Cache="$RUNNER_TEMP")
+          apt-get "${opts[@]}" update
+          apt-cache "${opts[@]}" show rivulo | grep '^Version:'
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
