@@ -5,12 +5,15 @@ module;
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
+#pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "ole32.lib")
 #include <cstdlib>
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
 #else
 #include <cerrno>
+#include <cstdio>
 #include <spawn.h>
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -270,6 +273,78 @@ export bool showDownload(const fs::path& path, bool reveal, bool known) {
 #endif
 }
 
+#ifdef __APPLE__
+struct MacHandlers {
+    static id get(id obj, SEL sel) { return reinterpret_cast<id(*)(id, SEL)>(objc_msgSend)(obj, sel); }
+    static id make(id obj, SEL sel, id arg) { return reinterpret_cast<id(*)(id, SEL, id)>(objc_msgSend)(obj, sel, arg); }
+    static id string(const char* text) {
+        return reinterpret_cast<id(*)(Class, SEL, const char*)>(objc_msgSend)(
+            objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), text);
+    }
+    id pool = get(reinterpret_cast<id>(objc_getClass("NSAutoreleasePool")), sel_registerName("new"));
+    id workspace = get(reinterpret_cast<id>(objc_getClass("NSWorkspace")), sel_registerName("sharedWorkspace"));
+    id torrent = make(reinterpret_cast<id>(objc_getClass("UTType")),
+                      sel_registerName("typeWithFilenameExtension:"), string("torrent"));
+    ~MacHandlers() { reinterpret_cast<void(*)(id, SEL)>(objc_msgSend)(pool, sel_registerName("drain")); }
+};
+#endif
+
+export enum class Association { checking, linked, unlinked, unknown };
+export using Associations = std::array<Association, 3>;
+
+// Query the effective handler, never infer a default from the presence of our registration.
+export Associations associations([[maybe_unused]] const fs::path& program) {
+    Associations result;
+    result.fill(Association::unknown);
+#ifdef _WIN32
+    constexpr std::array names{L".torrent", L"magnet", L"ed2k"};
+    std::wstring path(32768, L'\0');
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        DWORD length = static_cast<DWORD>(path.size());
+        auto hr = AssocQueryStringW(i == 0 ? ASSOCF_NONE : ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE,
+                                    names[i], L"open", path.data(), &length);
+        if (hr == S_OK && length > 1) {
+            std::error_code ec;
+            result[i] = fs::equivalent(program, path.c_str(), ec) ? Association::linked : Association::unlinked;
+        } else if (hr == HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION) || hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ||
+                   hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
+            result[i] = Association::unlinked;
+        }
+    }
+#elif defined(__APPLE__)
+    MacHandlers mac;
+    auto bundle = program.parent_path().parent_path().parent_path();
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        auto method = sel_registerName(i == 0 ? "URLForApplicationToOpenContentType:" : "URLForApplicationToOpenURL:");
+        if (!class_respondsToSelector(object_getClass(mac.workspace), method)) continue;
+        auto target = i == 0 ? mac.torrent :
+            MacHandlers::make(reinterpret_cast<id>(objc_getClass("NSURL")), sel_registerName("URLWithString:"),
+                 MacHandlers::string(i == 1 ? "magnet:?xt=urn:btih:" : "ed2k://file/"));
+        if (!target) continue;
+        auto url = MacHandlers::make(mac.workspace, method, target);
+        auto path = reinterpret_cast<const char*(*)(id, SEL)>(objc_msgSend)(url, sel_registerName("fileSystemRepresentation"));
+        std::error_code ec;
+        result[i] = path && fs::equivalent(bundle, path, ec) ? Association::linked : Association::unlinked;
+    }
+#else
+    constexpr std::array commands{"xdg-mime query default application/x-bittorrent",
+        "xdg-mime query default x-scheme-handler/magnet", "xdg-mime query default x-scheme-handler/ed2k"};
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        auto pipe = popen(commands[i], "r");
+        if (!pipe) continue;
+        char line[1024]{};
+        std::string id;
+        while (std::fgets(line, sizeof(line), pipe)) if (id.empty()) id = line;
+        bool failed = std::ferror(pipe);
+        if (pclose(pipe) != 0 || failed) continue;
+        id = id.substr(0, id.find_first_of("\r\n"));
+        result[i] = (id == "rivulo.desktop" || id == "rivulo-portable.desktop")
+            ? Association::linked : Association::unlinked;
+    }
+#endif
+    return result;
+}
+
 // Register only when the user asks. Windows owns the actual default choice.
 #ifdef _WIN32
 export constexpr bool systemPicker = true;
@@ -307,22 +382,13 @@ export bool associate(const fs::path& program, std::size_t index) try {
 #ifdef __APPLE__
     const auto bundle = program.parent_path().parent_path().parent_path();
     if (bundle.extension() != ".app") return false;
-    auto get = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
-    auto make = reinterpret_cast<id(*)(id, SEL, id)>(objc_msgSend);
-    auto string = [](const char* value) {
-        return reinterpret_cast<id(*)(Class, SEL, const char*)>(objc_msgSend)(
-            objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), value);
-    };
-    auto pool = get(reinterpret_cast<id>(objc_getClass("NSAutoreleasePool")), sel_registerName("new"));
-    auto workspace = get(reinterpret_cast<id>(objc_getClass("NSWorkspace")), sel_registerName("sharedWorkspace"));
-    auto url = make(reinterpret_cast<id>(objc_getClass("NSURL")), sel_registerName("fileURLWithPath:"), string(bundle.c_str()));
-    auto target = index == 0 ? make(reinterpret_cast<id>(objc_getClass("UTType")),
-        sel_registerName("typeWithFilenameExtension:"), string("torrent")) : string(index == 1 ? "magnet" : "ed2k");
+    MacHandlers mac;
+    auto url = MacHandlers::make(reinterpret_cast<id>(objc_getClass("NSURL")), sel_registerName("fileURLWithPath:"), MacHandlers::string(bundle.c_str()));
+    auto target = index == 0 ? mac.torrent : MacHandlers::string(index == 1 ? "magnet" : "ed2k");
     auto method = sel_registerName(index == 0 ? "setDefaultApplicationAtURL:toOpenContentType:completionHandler:"
                                              : "setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:");
-    bool available = url && target && class_respondsToSelector(object_getClass(workspace), method);
-    if (available) reinterpret_cast<void(*)(id, SEL, id, id, id)>(objc_msgSend)(workspace, method, url, target, nullptr);
-    reinterpret_cast<void(*)(id, SEL)>(objc_msgSend)(pool, sel_registerName("drain"));
+    bool available = url && target && class_respondsToSelector(object_getClass(mac.workspace), method);
+    if (available) reinterpret_cast<void(*)(id, SEL, id, id, id)>(objc_msgSend)(mac.workspace, method, url, target, nullptr);
     return available;
 #else
     constexpr std::array types{"application/x-bittorrent", "x-scheme-handler/magnet", "x-scheme-handler/ed2k"};

@@ -122,6 +122,8 @@ struct Model {
   bool inspecting = false;
   huxerui::State<bool> loaded{false};
   huxerui::State<bool> associating{false};
+  huxerui::State<desktop::Associations> handlers{desktop::Associations{}};
+  huxerui::State<bool> checkingHandlers{false};
   std::chrono::steady_clock::time_point revealUntil{};
 
   void change(auto mutation) {
@@ -966,37 +968,68 @@ View EngineSettings(ModelPtr model, SettingsPage section) {
 View AssociationSettings(ModelPtr model) {
   const auto& c = UseTheme().colors;
   auto scope = UseApplicationTaskScope();
+  auto refresh = [model, scope] {
+    if (model->checkingHandlers.Get()) return;
+    model->checkingHandlers = true;
+    scope.Launch([model]() -> Task<void> {
+      model->handlers = co_await RunWorker([] { return desktop::associations(startup.program); });
+      model->checkingHandlers = false;
+    });
+  };
+  Lifecycle([refresh] { refresh(); });
+  UseWindow().OnLifecycleChanged([refresh](WindowLifecycleState state) {
+    if (state == WindowLifecycleState::Active) refresh();
+  });
+  const bool busy = model->associating.Get() || model->checkingHandlers.Get();
   auto failed = UseString(msg::associationError), sent = UseString(msg::associationSent);
   auto button = [&](std::size_t index) {
     return Button(UseString(desktop::systemPicker ? msg::openSettings : msg::setHandler))
-      .With(Enabled(!model->associating.Get())).OnClick([=] {
+      .With(Enabled(!busy)).OnClick([=] {
         if (model->associating.Get()) return;
         model->associating = true;
         model->error = std::string{};
-        scope.Launch([model, failed, sent, index]() -> Task<void> {
+        scope.Launch([model, failed, sent, index, refresh]() -> Task<void> {
           auto ok = co_await RunWorker([index] { return desktop::associate(startup.program, index); });
           model->associating = false;
           if (!ok) model->error = failed;
-          else if (!desktop::systemPicker && model->toast) model->toast(sent);
+          else if (!desktop::systemPicker) {
+            if (model->toast) model->toast(sent);
+            refresh();
+          }
         });
       });
   };
-  if constexpr (desktop::systemPicker) {
-    return panel(UseString(msg::openWith), Glyph::link, Column {
-      Text(UseString(msg::openTypes)).With(FontSize(14)),
-      Text(UseString(msg::openHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
-    }.With(Spacing(6)), c, button(0));
-  }
+  auto refreshLabel = UseString(msg::refreshAssociations);
+  auto actions = Row {
+    IconButton(symbol(Glyph::retry), refreshLabel).With(Enabled(!busy), Tooltip(refreshLabel)).OnClick(refresh),
+    desktop::systemPicker ? View(button(0)) : View{},
+  }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center));
   auto row = [&](std::string name, std::size_t index) {
-    return Row{Text(name).With(Grow(), FontSize(14)), button(index)}
+    using desktop::Association;
+    auto status = model->handlers.Get().at(index);
+    bool linked = status == Association::linked;
+    auto label = UseString(linked ? msg::associated : status == Association::unlinked ? msg::notAssociated :
+        status == Association::unknown ? msg::associationUnknown : msg::associationChecking);
+    auto color = linked ? c.primary : c.on_surface_variant;
+    return Row{
+        Text(name).With(Grow(), FontSize(14)),
+        Row{
+          mark(linked ? Glyph::done : status == Association::unlinked ? Glyph::minus : Glyph::info, color, 15),
+          Text(label).With(FontSize(13), Foreground(color)),
+        }.With(Spacing(6), Padding(EdgeInsets::Symmetric(10, 5)), CornerRadius(8),
+               Background(linked ? c.primary_container : c.background), CrossAlign(CrossAxisAlignment::Center)),
+        desktop::systemPicker || linked ? View{} : View(button(index)),
+    }
         .With(Spacing(10), CrossAlign(CrossAxisAlignment::Center));
   };
   return panel(UseString(msg::openWith), Glyph::link, Column {
     row(UseString(msg::torrentType), 0),
+    rule(c),
     row(UseString(msg::magnetType), 1),
+    rule(c),
     row(UseString(msg::ed2kType), 2),
-    Text(UseString(msg::chooseType)).With(FontSize(13), Foreground(c.on_surface_variant)),
-  }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Stretch)), c);
+    Text(UseString(desktop::systemPicker ? msg::openHint : msg::chooseType)).With(FontSize(13), Foreground(c.on_surface_variant)),
+  }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Stretch)), c, actions);
 }
 
 [[huxerui::composable]]
@@ -1127,7 +1160,7 @@ View AboutSettings(ModelPtr model) {
         Text(UseString(msg::aboutText)).With(FontSize(14)),
         Row {
           Image(icon).With(Frame{32, 32}),
-          Text("0.1.2   ·   MIT").With(FontSize(13), Foreground(c.on_surface_variant)),
+          Text("0.1.3   ·   MIT").With(FontSize(13), Foreground(c.on_surface_variant)),
           Spacer(),
           Button(UseString(msg::update)).OnClick([openPage] { openPage(desktop::projects.size()); }),
         }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),

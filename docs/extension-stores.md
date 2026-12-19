@@ -1,6 +1,6 @@
 # Rivulo 浏览器扩展提交指南
 
-Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入开发版桌面端的本机通信白名单。后续更新沿用这个条目，商店安装入口待审核通过并核对公开链接后再开放。请勿把密码、验证码、签名密钥或开发者令牌放入仓库、Issue 或聊天。
+Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入0.1.3 桌面端的本机通信白名单。后续更新沿用这个条目，商店安装入口待审核通过并核对公开链接后再开放。请勿把密码、验证码、签名密钥或开发者令牌放入仓库、Issue 或聊天。
 
 ## 首次注册
 
@@ -18,7 +18,7 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入开发�
 2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。审核期间保持 storesLive 为 false。编译桌面端，在侧栏「浏览器扩展」中为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
 3. 公开提供与本次改动匹配的桌面版本、源代码和隐私说明。原始 v0.1.2 不包含全部功能。建议给审核员提供直接可下载的测试版，确保各平台安装后能注册对应 ID。确认隐私网址可访问。版本若有更新，重新生成 ZIP 和测试材料。
 4. 使用下方资料完成各平台信息、权限、网站、支持、隐私和测试说明。对照真实行为复核所有声明再提交。浏览器商店包和离线包避免同时启用。仅在商店批准并验证公开链接后填写 firefoxSlug，并按 Chrome、Edge、Chromium、Firefox 顺序启用 storesLive 中相应的开关。Chromium 复用 Chrome 条目。再次验证更新和离线安装。
-5. 提交前执行 `node tests/extension.cjs`、`npx --yes addons-linter@10.18.0 target/store/Rivulo-0.1.2-firefox-extension.zip` 和桌面测试。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。
+5. 提交前执行 `node tests/extension.cjs`、`npx --yes addons-linter@10.18.0 target/store/Rivulo-0.1.3-firefox-extension.zip` 和桌面测试。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。
 
 ## 商店内容
 

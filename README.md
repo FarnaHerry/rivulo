@@ -16,7 +16,7 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 | macOS Apple Silicon | 解压 ZIP 后将 Rivulo.app 移入「应用程序」 |
 | Linux x86_64 | 使用本地包管理器安装 DEB 或 RPM，或解压 tar.gz 后运行 Rivulo/rivulo，也可给 AppImage 添加执行权限后运行 |
 
-从 Windows 0.1.0 或 0.1.1 安装版升级到 0.1.2 时，先退出并卸载旧版，再运行新向导。旧版 NSIS 与新安装器的安装目录和卸载记录独立。保留 `%LOCALAPPDATA%\Rivulo` 状态目录及下载文件，重新为浏览器执行「快速安装」以更新程序路径。
+从 Windows 0.1.0 或 0.1.1 安装版升级到 0.1.3 时，先退出并卸载旧版，再运行新向导。旧版 NSIS 与新安装器的安装目录和卸载记录独立。保留 `%LOCALAPPDATA%\Rivulo` 状态目录及下载文件，重新为浏览器执行「快速安装」以更新程序路径。
 
 Linux 以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。压缩包与 AppImage 也需要系统的 GTK 4、libepoxy、libsoup 3 和桌面字体。缺少 FUSE 时可用 `--appimage-extract-and-run`。Windows 未进行发布者签名，macOS 使用临时签名且未公证，系统可能提示或拦截。
 
@@ -61,7 +61,7 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 
 ### 默认打开方式
 
-在「设置 → 常规 → 默认打开方式」里管理本地 `.torrent` 文件、`magnet:` 磁力链接和 `ed2k:` 文件链接。
+在「设置 → 常规 → 默认打开方式」里管理本地 `.torrent` 文件、`magnet:` 磁力链接和 `ed2k:` 文件链接。每行显示 Rivulo 是否为该类型的默认应用。进入页面和窗口重新激活时自动检测，也可点击刷新按钮。系统查询失败时显示「无法检测」。
 
 - Windows 点击「管理默认应用」为当前用户注册 Rivulo，然后在系统设置里选择要关联的文件或协议。便携版移动位置后请重新注册。
 - Linux 按类型点击「设为默认」，需要桌面环境提供 `xdg-mime`。macOS 请使用打包的 Rivulo.app，按系统提示确认。
@@ -73,10 +73,10 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 - MCP 客户端配置可执行文件的绝对路径，参数为 `["mcp"]`。通过 stdio 暴露 `propose_download`，参数为 `{"url":"https://example.org/file"}`。成功代表等待确认。
 - 打开侧栏「设置」上方的「浏览器扩展」，确认浏览器，点击「快速安装」。Windows 会尝试预选默认浏览器。Rivulo 会为当前用户准备扩展、注册本地宿主、复制加载路径并尝试打开浏览器的扩展管理页。该页也能再次复制路径或打开目录。
 - Chrome、Edge 或 Chromium 的扩展尚未上架。在扩展管理页开启开发者模式，选择「加载已解压的扩展程序」并粘贴目录路径。右键网页链接选择「发送链接到 Rivulo」，回到应用确认后才开始下载。
-- 当前开发版扩展支持 Firefox 140 或更高版本，在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
+- 0.1.3 扩展支持 Firefox 140 或更高版本，在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
 - Chromium 系浏览器也可手动加载源码中的 `extension/` 文件夹，复制扩展 ID，再运行 `python scripts/register_host.py <Rivulo可执行文件路径> <扩展ID> --browser chrome` 注册当前用户的本地宿主，另支持 `edge` 和 `chromium`。安装应用不会自动注册。
 
-#### 扫描页面资源（开发版）
+#### 扫描页面资源（0.1.3 起）
 
 点扩展图标，选择「嗅探当前页」。即使关闭自动接管，也可在普通 HTTP(S) 网页中手动查找音视频、文件和图片。选择「下载」后在 Rivulo 确认。扫描不主动请求文件，不保存结果，不读取 Cookie 或请求头。每类最多显示 60 项。仅在当前顶层页面中识别链接和已加载的资源地址，包含可见的 HLS、DASH 清单地址。找不到音视频时可以先播放再扫描。不解析 blob、受保护的媒体或跨域子框架，需登录的资源可能无法直接下载。
 
@@ -90,7 +90,7 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 4. 确认框优先采用浏览器建议的文件名。已有文件、断点文件或正在使用的路径会自动避让，例如 `报告 (1).pdf`。手动新建任务仍需自行处理重名。
 5. 扩展向本机发送完整下载链接、建议文件名和已知大小，不传本地目录、Cookie、请求头或 POST 请求体。私密窗口、其他扩展发起的下载、浏览器已标记为不安全的下载以及 blob、data 等链接不接管。提前拦截时尚无响应头或浏览器安全判定，交回浏览器会新发请求。需要登录、来源校验或表单提交的文件建议提前排除网站。小文件可能在暂停前已经完成。
 6. 「下次下载使用浏览器」跳过一次符合条件的请求。「网站排除规则」支持域名或网址，匹配下载地址、已知来源与子域名，不影响手动发送。Firefox 可另行为指定 HTTPS 主机授权，对直接访问的 GET 附件尝试提前拦截。退回时浏览器继续原响应。这项可选功能需要网页请求权限，升级后需在面板中重新添加要检查附件的网站。Firefox 普通下载先检查本地宿主和已接收字节，极小文件可能直接完成。若下载源不支持续传，暂停后可能需要在浏览器中重试。
-7. [扩展隐私说明](website/privacy.html) · [商店注册、打包和审核材料](docs/extension-stores.md)。运行 `python scripts/package.py --store` 生成商店草稿包，普通离线安装请使用发行包中的扩展。开发版已允许 Chrome 商店条目和离线版分别连接，商店安装入口尚未开放。测试商店版时，先用新版桌面端执行一次「快速安装」更新本机授权，避免同时启用两个扩展。正式版 v0.1.2 不含上述开发版变更。
+7. [扩展隐私说明](website/privacy.html) · [商店注册、打包和审核材料](docs/extension-stores.md)。运行 `python scripts/package.py --store` 生成商店草稿包，普通离线安装请使用发行包中的扩展。0.1.3 允许 Chrome 商店条目和离线版分别连接，商店安装入口尚未开放。测试商店版时，先用新版桌面端执行一次「快速安装」更新本机授权，避免同时启用两个扩展。从 v0.1.2 升级时请同时更新桌面端和扩展。
 
 ## 构建与运行
 

@@ -1,7 +1,7 @@
 {
   "description": { "message": "接管浏览器下载，在 Rivulo 中确认，或手动发送 HTTP(S) 链接。" },
   "send": { "message": "发送链接到 Rivulo" },
-  "queued": { "message": "链接已送达，请在 Rivulo 中确认外部链接。" },
+  "queued": { "message": "链接已送达，请在 Rivulo 中点击「确认下载」。" },
   "error": { "message": "无法连接 Rivulo，请在 Rivulo 的「浏览器扩展」页面重新执行「快速安装」。" },
   "checking": { "message": "正在检测连接…" },
   "check": { "message": "检测连接" },
