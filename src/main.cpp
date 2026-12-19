@@ -54,6 +54,21 @@ int queue(const fs::path& exe, const fs::path& root) {
             event["total"] = row.status.total;
             event["speed"] = row.status.speed;
             event["error"] = row.status.errorCode;
+        } else if (change.engine) {
+            const auto& report = *change.engine;
+            event["engine"] = report.running ? "running" : "stopped";
+            event["blocked"] = report.blocked;
+            if (!report.error.empty()) event["error"] = report.error;
+            if (report.stats) {
+                const auto& info = *report.stats;
+                event["version"] = info.version;
+                event["pid"] = info.pid;
+                event["port"] = info.port;
+                event["uptime"] = info.uptime;
+                event["downloadSpeed"] = info.download;
+                event["uploadSpeed"] = info.upload;
+                event["active"] = info.active;
+            }
         } else if (change.forgotten) event["forgotten"] = change.forgotten;
         else event["error"] = change.error;
         write(event);
@@ -75,7 +90,11 @@ int queue(const fs::path& exe, const fs::path& root) {
                 }
                 service.add(request.at("url").get<std::string>(), std::u8string(file.begin(), file.end()),
                             std::move(options));
-            } else if (op == "pause_all") service.batch(rivulo::Action::pause);
+            } else if (op == "engine_status") service.engineCommand(rivulo::EngineCommand::status);
+            else if (op == "engine_start") service.engineCommand(rivulo::EngineCommand::start);
+            else if (op == "engine_stop") service.engineCommand(rivulo::EngineCommand::stop);
+            else if (op == "engine_restart") service.engineCommand(rivulo::EngineCommand::restart);
+            else if (op == "pause_all") service.batch(rivulo::Action::pause);
             else if (op == "resume_all") service.batch(rivulo::Action::resume);
             else if (op == "retry_failed") service.batch(rivulo::Action::retry);
             else if (op == "forget" && request.value("deleteFiles", false))

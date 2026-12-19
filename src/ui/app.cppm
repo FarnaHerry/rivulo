@@ -77,6 +77,8 @@ struct Draft {
 };
 
 enum class SortField { added, name, size };
+enum class DesktopPage { tasks, monitor, settings };
+enum class SettingsPage { general, downloads, network, extensions, about };
 
 struct SortOrder {
   SortField field = SortField::added;
@@ -110,7 +112,11 @@ struct Model {
   huxerui::State<std::string> proposed{std::string{}};
   std::string reviewing;
   huxerui::State<Preferences> prefs{Preferences{}};
-  huxerui::State<bool> settings{false};
+  huxerui::State<DesktopPage> page{DesktopPage::tasks};
+  huxerui::State<SettingsPage> settingsPage{SettingsPage::general};
+  huxerui::State<EngineReport> engine{EngineReport{EngineCommand::status}};
+  huxerui::State<bool> operating{false};
+  bool inspecting = false;
   huxerui::State<bool> loaded{false};
   std::chrono::steady_clock::time_point revealUntil{};
 
@@ -146,7 +152,7 @@ struct Model {
     adding = true;
   }
   std::function<void(Id, bool, std::string)> notify;
-  std::string saveError, removeError, captureExpired;
+  std::string saveError, removeError, captureExpired, engineBlocked;
   struct Summary {
     int group;
     Status status;
@@ -432,7 +438,7 @@ View NewTask(ModelPtr model) {
         auto capture = model->reviewing.empty() ? fs::path{} : std::exchange(model->capture, {});
         service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}), capture);
         model->error = std::string{};
-        model->settings = false;
+        model->page = DesktopPage::tasks;
         model->filter = 0;
         model->query = TextEditingValue{};
         model->adding = false;
@@ -701,11 +707,13 @@ View selector(Glyph glyph, std::string title, bool selected, const ColorScheme& 
    .OnClick(std::move(click));
 }
 
-View panel(std::string title, Glyph iconId, View body, const ColorScheme& c) {
+View panel(std::string title, Glyph iconId, View body, const ColorScheme& c, View actions = {}) {
   return Column {
     Row {
       mark(iconId, c.primary),
       Head(title, 16, c.on_surface),
+      Spacer(),
+      actions,
     }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
     body,
   }.With(Spacing(16), Padding(20), CornerRadius(14), Background(c.surface),
@@ -792,16 +800,10 @@ View Extensions(ModelPtr model) {
 }
 
 [[huxerui::composable]]
-View EngineSettings(ModelPtr model) {
+View EngineSettings(ModelPtr model, bool queue) {
   const auto& c = UseTheme().colors;
   const auto p = model->prefs.Get();
   const auto less = UseString(msg::lessValue), more = UseString(msg::moreValue);
-  const auto seconds = " " + UseString(msg::seconds);
-  const auto unlimited = UseString(msg::unlimited);
-  std::vector<int> rates{0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 100, 200, 500, 1024};
-  auto selected = std::ranges::lower_bound(rates, p.bandwidth) - rates.begin();
-  if (selected == rates.size() || rates[selected] != p.bandwidth)
-    rates.insert(rates.begin() + selected, p.bandwidth);
   auto line = [=](std::string label, int Preferences::*field, int low, int high, int step,
                   std::string suffix = {}, std::string zero = {}) {
     int value = p.*field;
@@ -818,20 +820,9 @@ View EngineSettings(ModelPtr model) {
           .OnClick([adjust, step] { adjust(step); }),
     }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Center));
   };
-  return Column {
-    panel(UseString(msg::queue), Glyph::download, Column {
-      line(UseString(msg::concurrent), &Preferences::concurrent, 1, 32, 1),
-      rule(c),
-      Row {
-        Text(UseString(msg::bandwidth)).With(FontSize(14), Grow()),
-        Select(rates, static_cast<std::size_t>(selected), [unlimited](int rate) {
-          return Text(rate ? std::to_string(rate) + " MiB/s" : unlimited).Key(rate);
-        }).OnChanged([model, rates](std::size_t i) {
-          model->change([&](Preferences& next) { next.bandwidth = rates.at(i); });
-        }).With(Frame{.width = 180}),
-      }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
-    }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)), c),
-    panel(UseString(msg::network), Glyph::settings, Column {
+  if (!queue) {
+    const auto seconds = " " + UseString(msg::seconds);
+    return panel(UseString(msg::network), Glyph::settings, Column {
       line(UseString(msg::tries), &Preferences::tries, 1, 20, 1),
       line(UseString(msg::retryWait), &Preferences::retryWait, 0, 60, 1, seconds, UseString(msg::automatic)),
       line(UseString(msg::timeout), &Preferences::timeout, 5, 600, 5, seconds),
@@ -851,53 +842,35 @@ View EngineSettings(ModelPtr model) {
           });
         }),
       },
-    }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)), c),
-  }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+    }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)), c);
+  }
+  const auto unlimited = UseString(msg::unlimited);
+  std::vector<int> rates{0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 100, 200, 500, 1024};
+  auto selected = std::ranges::lower_bound(rates, p.bandwidth) - rates.begin();
+  if (selected == rates.size() || rates[selected] != p.bandwidth)
+    rates.insert(rates.begin() + selected, p.bandwidth);
+  return panel(UseString(msg::queue), Glyph::download, Column {
+      line(UseString(msg::concurrent), &Preferences::concurrent, 1, 32, 1),
+      rule(c),
+      Row {
+        Text(UseString(msg::bandwidth)).With(FontSize(14), Grow()),
+        Select(rates, static_cast<std::size_t>(selected), [unlimited](int rate) {
+          return Text(rate ? std::to_string(rate) + " MiB/s" : unlimited).Key(rate);
+        }).OnChanged([model, rates](std::size_t i) {
+          model->change([&](Preferences& next) { next.bandwidth = rates.at(i); });
+        }).With(Frame{.width = 180}),
+      }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
+    }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)), c);
 }
 
 [[huxerui::composable]]
-View Settings(ModelPtr model) {
+View GeneralSettings(ModelPtr model) {
   const auto& c = UseTheme().colors;
   auto choose = UseThemeAction(model);
   const auto prefs = model->prefs.Get();
   auto mode = prefs.appearance;
-  auto picker = UseService<FilePicker>();
-  auto scope = UseTaskScope();
   auto tray = UseApplication().SystemTray().IsAvailable();
-  const auto folder = model->folderName();
-  const auto invalidDir = UseString(msg::invalidDir);
-  const auto failed = UseString(msg::openFailed);
-  auto openPage = [scope, model, failed](std::size_t index) {
-    scope.Launch([model, index, failed]() -> Task<void> {
-      if (!(co_await RunWorker([index] { return desktop::projectPage(index); })))
-        model->error = failed;
-    });
-  };
-  auto project = [=](std::string name, std::size_t index) {
-    auto url = std::string("github.com/") + desktop::projects.at(index);
-    return Row {
-      Head(name, 14, c.on_surface),
-      Spacer(),
-      Text(url + " ↗").With(FontSize(13), Foreground(c.primary)),
-    }.With(Frame{.height = 38}, Padding(6), CornerRadius(8), Focusable(true), feedback(c.primary),
-           CrossAlign(CrossAxisAlignment::Center), Semantics{.role = SemanticRole::Button, .label = url})
-     .OnClick([openPage, index] { openPage(index); });
-  };
-  auto selectFolder = [=] {
-    scope.Launch([model, picker, invalidDir]() -> Task<void> {
-      auto selected = co_await picker->OpenDirectoryAsync(true);
-      if (!selected || !selected->AsFile()) co_return;
-      auto path = selected->AsFile()->Path();
-      if (!asPath(path).is_absolute()) {
-        model->error = invalidDir;
-        co_return;
-      }
-      model->grants.push_back(*selected);
-      model->change([&](Preferences& p) { p.folder = path; });
-    });
-  };
-  return ScrollView {
-    Column {
+  return Column {
       panel(UseString(msg::appearance), Glyph::sun, Column {
         Row {
           selector(Glyph::system, UseString(msg::system), mode == Appearance::system, c, [choose] { choose(Appearance::system); }),
@@ -917,28 +890,6 @@ View Settings(ModelPtr model) {
           }),
         }.With(Spacing(8)),
       }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch)), c),
-      panel(UseString(msg::downloads), Glyph::folder, Column {
-        Text(UseString(msg::defaultFolder)).With(FontSize(14)),
-        Row {
-          Text(folder).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
-              .With(Grow(), FontSize(13), Foreground(c.on_surface_variant), Tooltip(folder)),
-          prefs.folder.empty() ? View{} : View(Button(UseString(msg::reset)).OnClick([model] {
-            model->change([](Preferences& p) { p.folder.clear(); });
-          })),
-          Button(UseString(msg::pick)).With(Enabled(picker->CanOpenDirectories(true))).OnClick(selectFolder),
-        }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
-        rule(c),
-        Row {
-          Text(UseString(msg::defaultConnections)).With(FontSize(14)),
-          Spacer(),
-          IconButton(symbol(Glyph::minus), UseString(msg::less)).With(Enabled(prefs.connections > 1))
-              .OnClick([model] { model->change([](Preferences& p) { --p.connections; }); }),
-          Text(std::to_string(prefs.connections)).Align(TextAlign::Center).With(Frame{.width = 28}),
-          IconButton(symbol(Glyph::add), UseString(msg::more)).With(Enabled(prefs.connections < 64))
-              .OnClick([model] { model->change([](Preferences& p) { ++p.connections; }); }),
-        }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Center)),
-      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
-      EngineSettings(model),
       panel(UseString(msg::desktop), Glyph::window, Column {
         Row {
           Text(tray ? UseString(msg::minimize) : UseString(msg::noTray)).With(FontSize(14)),
@@ -965,8 +916,78 @@ View Settings(ModelPtr model) {
           }),
         }.With(CrossAlign(CrossAxisAlignment::Center)),
       }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
-      Extensions(model),
-      panel(UseString(msg::about), Glyph::window, Column {
+  }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
+View DownloadSettings(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  const auto prefs = model->prefs.Get();
+  auto picker = UseService<FilePicker>();
+  auto scope = UseTaskScope();
+  const auto folder = model->folderName();
+  const auto invalidDir = UseString(msg::invalidDir);
+  auto selectFolder = [=] {
+    scope.Launch([model, picker, invalidDir]() -> Task<void> {
+      auto selected = co_await picker->OpenDirectoryAsync(true);
+      if (!selected || !selected->AsFile()) co_return;
+      auto path = selected->AsFile()->Path();
+      if (!asPath(path).is_absolute()) {
+        model->error = invalidDir;
+        co_return;
+      }
+      model->grants.push_back(*selected);
+      model->change([&](Preferences& p) { p.folder = path; });
+    });
+  };
+  return Column {
+      panel(UseString(msg::downloads), Glyph::folder, Column {
+        Text(UseString(msg::defaultFolder)).With(FontSize(14)),
+        Row {
+          Text(folder).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)
+              .With(Grow(), FontSize(13), Foreground(c.on_surface_variant), Tooltip(folder)),
+          prefs.folder.empty() ? View{} : View(Button(UseString(msg::reset)).OnClick([model] {
+            model->change([](Preferences& p) { p.folder.clear(); });
+          })),
+          Button(UseString(msg::pick)).With(Enabled(picker->CanOpenDirectories(true))).OnClick(selectFolder),
+        }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
+        rule(c),
+        Row {
+          Text(UseString(msg::defaultConnections)).With(FontSize(14)),
+          Spacer(),
+          IconButton(symbol(Glyph::minus), UseString(msg::less)).With(Enabled(prefs.connections > 1))
+              .OnClick([model] { model->change([](Preferences& p) { --p.connections; }); }),
+          Text(std::to_string(prefs.connections)).Align(TextAlign::Center).With(Frame{.width = 28}),
+          IconButton(symbol(Glyph::add), UseString(msg::more)).With(Enabled(prefs.connections < 64))
+              .OnClick([model] { model->change([](Preferences& p) { ++p.connections; }); }),
+        }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Center)),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      EngineSettings(model, true),
+  }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
+View AboutSettings(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  auto scope = UseTaskScope();
+  const auto failed = UseString(msg::openFailed);
+  auto openPage = [scope, model, failed](std::size_t index) {
+    scope.Launch([model, index, failed]() -> Task<void> {
+      if (!(co_await RunWorker([index] { return desktop::projectPage(index); })))
+        model->error = failed;
+    });
+  };
+  auto project = [=](std::string name, std::size_t index) {
+    auto url = std::string("github.com/") + desktop::projects.at(index);
+    return Row {
+      Head(name, 14, c.on_surface),
+      Spacer(),
+      Text(url + " ↗").With(FontSize(13), Foreground(c.primary)),
+    }.With(Frame{.height = 38}, Padding(6), CornerRadius(8), Focusable(true), feedback(c.primary),
+           CrossAlign(CrossAxisAlignment::Center), Semantics{.role = SemanticRole::Button, .label = url})
+     .OnClick([openPage, index] { openPage(index); });
+  };
+  return panel(UseString(msg::about), Glyph::window, Column {
         Text(UseString(msg::aboutText)).With(FontSize(14)),
         Row {
           Image(icon).With(Frame{32, 32}),
@@ -979,9 +1000,159 @@ View Settings(ModelPtr model) {
         project("aria2-next", 1),
         project("mcpp", 2),
         project("HuxerUI", 3),
-      }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch)), c),
-    }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
-  }.With(UseScrollRail(), Grow());
+      }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch)), c);
+}
+
+[[huxerui::composable]]
+View SettingsContent(ModelPtr model, SettingsPage page) {
+  switch (page) {
+    case SettingsPage::general: return GeneralSettings(model);
+    case SettingsPage::downloads: return DownloadSettings(model);
+    case SettingsPage::network: return EngineSettings(model, false);
+    case SettingsPage::extensions: return Extensions(model);
+    case SettingsPage::about: return AboutSettings(model);
+  }
+  std::unreachable();
+}
+
+[[huxerui::composable]]
+View Settings(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  auto page = model->settingsPage.Get();
+  const auto tab = [=](SettingsPage key, std::string label) {
+    bool selected = page == key;
+    return Row {
+      Head(label, 14, selected ? c.primary : c.on_surface_variant),
+    }.With(Frame{.height = 36}, Grow(), CornerRadius(8), Focusable(true), feedback(c.primary),
+           MainAlign(MainAxisAlignment::Center), CrossAlign(CrossAxisAlignment::Center),
+           Background(selected ? c.primary_container : Color::Transparent()),
+           Semantics{.role = SemanticRole::Button, .label = label})
+     .OnClick([model, key] { model->settingsPage = key; });
+  };
+  return Column {
+    Row {
+      tab(SettingsPage::general, UseString(msg::general)),
+      tab(SettingsPage::downloads, UseString(msg::downloads)),
+      tab(SettingsPage::network, UseString(msg::networkTab)),
+      tab(SettingsPage::extensions, UseString(msg::extensionsTab)),
+      tab(SettingsPage::about, UseString(msg::aboutTab)),
+    }.With(Spacing(4), Padding(4), Background(c.surface), CornerRadius(12)),
+    ScrollView {
+      Column {SettingsContent(model, page)}.With(Padding(railGutter), CrossAlign(CrossAxisAlignment::Stretch)),
+    }.With(UseScrollRail(), Grow()).Key(static_cast<int>(page)),
+  }.With(Grow(), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
+[[huxerui::composable]]
+View EngineMonitor(ModelPtr model) {
+  auto scope = UseTaskScope();
+  auto window = UseWindow();
+  Lifecycle([scope, window, model] {
+    auto polling = scope.Launch([window, model]() -> Task<void> {
+      while (window.IsOpen() && model->page.Get() == DesktopPage::monitor) {
+        if (!model->inspecting && !model->operating.Get() && window.LifecycleState() != WindowLifecycleState::Background) {
+          model->inspecting = true;
+          service->engineCommand(EngineCommand::status);
+        }
+        co_await Delay(std::chrono::seconds(1));
+      }
+    });
+    return [polling] { polling.Cancel(); };
+  });
+
+  const auto& c = UseTheme().colors;
+  const auto report = model->engine.Get();
+  const auto& stats = report.stats;
+  const bool busy = model->operating.Get();
+  (void)model->revision.Get();
+  int active = 0, queued = 0, paused = 0;
+  for (const auto& [id, item] : model->summaries) {
+    if (item.status == Status::downloading) ++active;
+    if (item.status == Status::queued) ++queued;
+    if (item.status == Status::paused) ++paused;
+  }
+  const bool working = active || queued || (stats && stats->active);
+  auto operate = [model](EngineCommand command) {
+    if (model->operating.Get()) return;
+    model->operating = true;
+    model->error = std::string{};
+    service->engineCommand(command);
+  };
+  auto metric = [&](Glyph glyph, std::string label, std::string value) {
+    return Column {
+      Row {
+        mark(glyph, c.primary, 18),
+        Text(label).With(Foreground(c.on_surface_variant), FontSize(13)),
+      }.With(Spacing(7), CrossAlign(CrossAxisAlignment::Center)),
+      Head(value, 22, c.on_surface),
+    }.With(Grow(), Padding(18), Spacing(10), CornerRadius(14), Background(c.surface),
+           CrossAlign(CrossAxisAlignment::Stretch));
+  };
+  auto detail = [&](std::string label, std::string value) {
+    return Column {
+      Text(label).With(FontSize(13), Foreground(c.on_surface_variant)),
+      Head(value, 15, c.on_surface),
+    }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Center));
+  };
+  auto counter = [&](std::string label, int value) {
+    return Column {
+      Head(std::to_string(value), 21, c.on_surface),
+      Text(label).With(FontSize(13), Foreground(c.on_surface_variant)),
+    }.With(Grow(), Spacing(4), CrossAlign(CrossAxisAlignment::Center));
+  };
+  const auto state = UseString(busy ? msg::engineBusy : !report.running ? msg::engineStopped :
+                               stats ? msg::engineRunning : msg::engineOffline);
+  const auto uptime = stats ? std::format("{:02}:{:02}:{:02}", stats->uptime / 3600,
+                                         stats->uptime / 60 % 60, stats->uptime % 60) : "—";
+  return Column {
+    Head(UseString(msg::monitor), 23, c.on_surface),
+    ScrollView {
+      Column {
+        Column {
+          Row {
+            mark(Glyph::pulse, c.primary, 24),
+            Head(stats ? "aria2-next " + stats->version : "aria2-next", 18, c.on_surface),
+            Text(state).With(FontSize(12), Padding(EdgeInsets::Symmetric(9, 4)), CornerRadius(8),
+                Foreground(stats ? c.primary : report.running ? c.error : c.on_surface_variant),
+                Background(stats ? c.primary_container : c.background)),
+            Spacer(),
+            !report.running ? View(Button(UseString(msg::engineStart)).With(Enabled(!busy))
+                .OnClick([operate] { operate(EngineCommand::start); })) : View(Row {
+              Button(UseString(msg::engineRestart)).With(Enabled(!busy && !working))
+                  .OnClick([operate] { operate(EngineCommand::restart); }),
+              Button(UseString(msg::engineStop)).With(Enabled(!busy && !working))
+                  .OnClick([operate] { operate(EngineCommand::stop); }),
+            }.With(Spacing(10))),
+          }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+          Text(UseString(working ? msg::engineBlocked : report.running ? msg::engineReadyHint : msg::engineIdleHint))
+              .With(FontSize(13), Foreground(c.on_surface_variant)),
+        }.With(Padding(20), Spacing(10), CornerRadius(14), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch)),
+        Row {
+          metric(Glyph::down, UseString(msg::downloadRate), stats ? bytes(stats->download) + "/s" : "—"),
+          metric(Glyph::up, UseString(msg::uploadRate), stats ? bytes(stats->upload) + "/s" : "—"),
+        }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
+        panel(UseString(msg::engineQueue), Glyph::all, Row {
+          counter(UseString(msg::downloading), active),
+          Column {}.With(Frame{1, 32}, Background(c.outline)),
+          counter(UseString(msg::waiting), queued),
+          Column {}.With(Frame{1, 32}, Background(c.outline)),
+          counter(UseString(msg::paused), paused),
+        }.With(CrossAlign(CrossAxisAlignment::Center)), c, Row {
+          Button(UseString(msg::pauseAll)).With(Enabled(!busy && (active || queued)))
+              .OnClick([] { service->batch(Action::pause); }),
+          Button(UseString(msg::engineResume)).With(Enabled(!busy && paused > 0))
+              .OnClick([] { service->batch(Action::resume); }),
+        }.With(Spacing(10))),
+        panel(UseString(msg::engineDetails), Glyph::system, Row {
+          detail(UseString(msg::enginePid), stats ? std::to_string(stats->pid) : "—"),
+          Column {}.With(Frame{1, 32}, Background(c.outline)),
+          detail(UseString(msg::engineRpc), stats ? std::format("127.0.0.1:{}", stats->port) : "—"),
+          Column {}.With(Frame{1, 32}, Background(c.outline)),
+          detail(UseString(msg::engineUptime), uptime),
+        }.With(CrossAlign(CrossAxisAlignment::Center)), c),
+      }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
+    }.With(UseScrollRail(), Grow()),
+  }.With(Grow(), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
 View navItem(bool compact, Glyph glyph, std::string label, bool selected, int count, const ColorScheme& c,
@@ -1013,7 +1184,7 @@ View Sidebar(ModelPtr model, bool wide) {
   std::array<int, 3> counts{};
   counts[0] = static_cast<int>(model->summaries.size());
   for (const auto& [id, item] : model->summaries) if (item.group) ++counts[item.group];
-  auto settings = model->settings.Get();
+  auto page = model->page.Get();
   auto adding = model->adding.Get();
   auto review = UseString(msg::review);
   auto openReview = [model] {
@@ -1027,15 +1198,18 @@ View Sidebar(ModelPtr model, bool wide) {
             .With(Tooltip(review), Background(c.primary_container), CornerRadius(9)).OnClick(openReview)) :
             View(Button(review).OnClick(openReview)),
     ForEach(std::array{0,1,2}, [=](int i) {
-      return navItem(compact, std::array{Glyph::all, Glyph::download, Glyph::done}[i], titles[i], !settings && filter == i, counts[i], c, [model, i] {
+      return navItem(compact, std::array{Glyph::all, Glyph::download, Glyph::done}[i], titles[i], page == DesktopPage::tasks && filter == i, counts[i], c, [model, i] {
         model->filter = i;
-        model->settings = false;
+        model->page = DesktopPage::tasks;
       }).Key(i);
     }),
     Spacer(),
     rule(c),
-    navItem(compact, Glyph::settings, UseString(msg::settings), settings, 0, c, [model] {
-      if (model->loaded.Get()) model->settings = true;
+    navItem(compact, Glyph::pulse, UseString(msg::monitor), page == DesktopPage::monitor, 0, c, [model] {
+      if (model->loaded.Get()) model->page = DesktopPage::monitor;
+    }),
+    navItem(compact, Glyph::settings, UseString(msg::settings), page == DesktopPage::settings, 0, c, [model] {
+      if (model->loaded.Get()) model->page = DesktopPage::settings;
     }),
   }.With(Frame{.width = compact ? 72.0F : wide ? 210.0F : 184.0F}, Padding(wide ? 16 : 12), Spacing(5),
          Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
@@ -1064,20 +1238,22 @@ View SortButton(ModelPtr model) {
   auto anchor = UseViewHandle();
   auto menu = UseMenu();
   const auto order = model->order.Get();
+  const auto accent = UseTheme().colors.primary;
   const std::array labels{UseString(msg::byAdded), UseString(msg::byName), UseString(msg::bySize)};
   const auto asc = UseString(msg::ascending), desc = UseString(msg::descending);
   auto hint = UseString(msg::sort) + " · " + labels[static_cast<int>(order.field)] +
               " · " + (order.descending ? desc : asc);
   return IconButton(symbol(Glyph::sort), hint).With(anchor, Tooltip(hint)).OnClick([=] {
     auto field = [&](SortField key) {
-      return MenuItem(labels[static_cast<int>(key)], [model, key] {
-        if (model->order->field != key) model->order = SortOrder{key, key != SortField::name};
-      }).Checked(order.field == key);
+      const bool selected = order.field == key;
+      const bool descending = selected ? order.descending : key != SortField::name;
+      return MenuItem(symbol(descending ? Glyph::down : Glyph::up), labels[static_cast<int>(key)],
+          [model, key, selected, descending] {
+            model->order = SortOrder{key, selected ? !descending : descending};
+          }).IconTint(selected ? accent : Color::Transparent());
     };
     menu.Show(anchor, {
-      field(SortField::name), field(SortField::added), field(SortField::size), MenuSection{},
-      MenuItem(asc, [model, order] { model->order = SortOrder{order.field, false}; }).Checked(!order.descending),
-      MenuItem(desc, [model, order] { model->order = SortOrder{order.field, true}; }).Checked(order.descending),
+      field(SortField::name), field(SortField::added), field(SortField::size),
     }, MenuOptions{.placement = {.alignment = AnchorAlignment::End}, .gap = 6, .width = 186});
   });
 }
@@ -1213,11 +1389,13 @@ View Desktop(ModelPtr model) {
   auto saveError = UseString(msg::saveError);
   auto removeError = UseString(msg::removeFailed);
   auto captureExpired = UseString(msg::captureExpired);
+  auto blocked = UseString(msg::engineBlocked);
   Lifecycle([=] {
     model->window = window;
     model->saveError = saveError;
     model->removeError = removeError;
     model->captureExpired = captureExpired;
+    model->engineBlocked = blocked;
     model->toast = [toast](std::string message) { toast.Show(message); };
     model->notify = [weak = std::weak_ptr<Model>(model), scope, notifications, completed, failed, prefs = model->prefs]
                     (Id id, bool ok, std::string name) {
@@ -1231,7 +1409,7 @@ View Desktop(ModelPtr model) {
       }
     };
     return [model] { model->window.reset(); model->toast = {}; };
-  }, completed, failed, saveError, removeError, captureExpired);
+  }, completed, failed, saveError, removeError, captureExpired, blocked);
   UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
   Lifecycle([window, tray] {
@@ -1263,7 +1441,8 @@ View Desktop(ModelPtr model) {
     return true;
   }, hide);
   const bool wide = UseViewportClass() == ViewportClass::Expanded;
-  const bool settings = model->settings.Get(), adding = model->adding.Get();
+  const auto page = model->page.Get();
+  const bool adding = model->adding.Get();
   return Column {
     TitleBar(model),
     rule(c),
@@ -1274,8 +1453,9 @@ View Desktop(ModelPtr model) {
         adding || model->error->empty() ? View{} : View(Text(model->error).With(Foreground(c.error)).OnClick([model] {
           model->error = std::string{};
         })),
-        settings ? Head(UseString(msg::settings), 23, c.on_surface) : View{},
-        settings ? Settings(model) : Tasks(model, wide),
+        page == DesktopPage::settings ? Head(UseString(msg::settings), 23, c.on_surface) : View{},
+        page == DesktopPage::settings ? Settings(model) :
+          page == DesktopPage::monitor ? EngineMonitor(model) : Tasks(model, wide),
       }.With(Grow(), Padding(wide ? 26 : 16), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
     }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
   }.With(Background(c.background), CrossAlign(CrossAxisAlignment::Stretch),
@@ -1383,7 +1563,8 @@ const Application application{
 
           auto scope = UseApplicationTaskScope();
           if (auto smoke = std::getenv("RIVULO_UI_SMOKE")) {
-            if (std::string_view(smoke) == "settings") model->settings = true;
+            if (std::string_view(smoke) == "settings") model->page = DesktopPage::settings;
+            if (std::string_view(smoke) == "monitor") model->page = DesktopPage::monitor;
             scope.Launch([app]() -> Task<void> {
               co_await Delay(std::chrono::milliseconds(1800));
               app.Quit();
@@ -1395,7 +1576,16 @@ const Application application{
                   auto target = weak.lock();
                   if (!target) return;
                   if (change.activate) showDesktop(target, app);
-                  else if (change.captureExpired) {
+                  else if (change.engine) {
+                    const auto& info = *change.engine;
+                    if (info.command == EngineCommand::status) target->inspecting = false;
+                    else {
+                      target->operating = false;
+                      if (info.blocked && target->toast) target->toast(target->engineBlocked);
+                      if (!info.error.empty()) target->error = info.error;
+                    }
+                    target->engine = info;
+                  } else if (change.captureExpired) {
                     if (target->toast) target->toast(target->captureExpired);
                   } else if (change.preferences) {
                     target->prefs = *change.preferences;

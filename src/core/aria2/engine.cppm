@@ -33,12 +33,22 @@ std::string utf8(const fs::path& path) {
     return {bytes.begin(), bytes.end()};
 }
 
+export struct EngineStats {
+    std::string version;
+    std::uint32_t pid = 0;
+    int port = 0;
+    std::uint64_t uptime = 0, download = 0, upload = 0, active = 0;
+    bool operator==(const EngineStats&) const = default;
+};
+
 export class Aria2Engine final : public DownloadEngine {
     Network network_;
     int port_ = freePort();
     std::string secret_ = randomSecret();
     Process process_;
     Rpc rpc_;
+    const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
+    std::string version_;
     bool stopped_ = false;
 
 public:
@@ -53,7 +63,17 @@ public:
         }
     }
 
-    std::string version() { return rpc_.call("getVersion").at("version").get<std::string>(); }
+    std::string version() {
+        if (version_.empty()) version_ = rpc_.call("getVersion").at("version").get<std::string>();
+        return version_;
+    }
+    EngineStats stats() {
+        auto data = rpc_.call("getGlobalStat");
+        auto number = [&](const char* key) { return std::stoull(data.at(key).get<std::string>()); };
+        auto elapsed = std::chrono::steady_clock::now() - started_;
+        return {version(), process_.id(), port_, static_cast<std::uint64_t>(elapsed / 1s),
+                number("downloadSpeed"), number("uploadSpeed"), number("numActive")};
+    }
     void limits(int concurrent, int bandwidth) {
         auto values = Json::object();
         values["max-concurrent-downloads"] = std::to_string(concurrent);

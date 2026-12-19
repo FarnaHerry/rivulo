@@ -35,7 +35,7 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入开发�
 
 点击扩展图标检查连接、跳过下一次下载或排除网站。也可粘贴网址，或右键点击网页链接发送给 Rivulo。扩展将完整链接、建议文件名和已知大小传给本机应用。自动接管默认关闭，排除隐私窗口。需要登录、表单提交或含有敏感令牌的下载建议留在浏览器。
 
-需要另行安装 Rivulo 桌面端并在「设置 → 浏览器扩展」配置本机连接。已经从商店安装的用户不需要再加载离线副本。
+需要另行安装 Rivulo 桌面端并在「设置 → 扩展」配置本机连接。已经从商店安装的用户不需要再加载离线副本。
 
 ### English description
 
@@ -45,7 +45,7 @@ Choose Scan page to find media, files and images on the current page. Results st
 
 Check the connection, skip the next download or exclude sites from the toolbar. You can also paste a URL or right-click a link to send it manually. The extension passes the complete link, suggested filename and known size to the desktop app on this computer. Automatic capture is off initially and excludes private windows. Keep sensitive, form-based and session-dependent downloads in your browser.
 
-Requires a separate Rivulo desktop installation. Configure the local connection in Settings → Browser extensions. Do not load the unpacked copy alongside the store version.
+Requires a separate Rivulo desktop installation. Configure the local connection in Settings → Extensions. Do not load the unpacked copy alongside the store version.
 
 ### Firefox 独有补充 / Firefox only
 
@@ -68,7 +68,7 @@ Requires a separate Rivulo desktop installation. Configure the local connection 
 
 ## Reviewer notes
 
-1. Install the matching Rivulo desktop build supplied with the submission. No account or payment is required. In Settings → Browser extensions, choose your browser and register the native host via Quick install. Ignore the unpacked loading instructions if the review extension is already installed.
+1. Install the matching Rivulo desktop build supplied with the submission. No account or payment is required. In Settings → Extensions, choose your browser and register the native host via Quick install. Ignore the unpacked loading instructions if the review extension is already installed.
 2. Open the extension, check its connection and enable automatic capture. Use a normal desktop browsing window. Click an ordinary public file, for example the ZIP download of the Rivulo repository on GitHub. In the separate window choose Use browser and check that the browser downloads once.
 3. Repeat and choose Start download. Check that the desktop receives one task and there is no new browser download entry. Close a new confirmation to cancel. Downloads detected late may appear briefly before their cancelled entry is cleared. Repeat with a duplicate name and check the original file stays intact.
 4. Try the one-time bypass, exclusions, a private window and turning capture off. Manual links should still be queued for desktop review in a normal window. Exit Rivulo, then try an eligible download with capture enabled to test automatic startup.

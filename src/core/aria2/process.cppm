@@ -100,6 +100,14 @@ public:
 #endif
     }
 
+    std::uint32_t id() const noexcept {
+#ifdef _WIN32
+        return GetProcessId(handle_);
+#else
+        return static_cast<std::uint32_t>(pid_);
+#endif
+    }
+
     bool exited() noexcept {
 #ifdef _WIN32
         return WaitForSingleObject(handle_, 0) == WAIT_OBJECT_0;

@@ -295,6 +295,42 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(settings.read_bytes(), future)
         self.assertFalse(list(root.glob("settings.json.tmp-*")))
 
+    def test_engine_monitor(self):
+        with QueueClient(self.dest.parent / "monitor") as client:
+            def engine(op, state="running", blocked=False):
+                client.send("engine_" + op)
+                return client.until(engine=state, blocked=blocked)
+
+            # Inspection alone must not launch an idle engine.
+            self.assertNotIn("pid", engine("status", "stopped"))
+            info = engine("start")
+            self.assertTrue(info["version"])
+            self.assertGreater(info["pid"], 0)
+            self.assertGreater(info["port"], 0)
+            self.assertEqual(info["active"], 0)
+            self.assertEqual(info["downloadSpeed"], 0)
+            self.assertEqual(info["uploadSpeed"], 0)
+            self.assertNotIn("secret", info)
+            self.assertEqual(engine("status")["pid"], info["pid"])
+            client.send("add", url=self.base + "/slow", path=str(self.dest))
+            while client.until(id=1, status="downloading")["completed"] < 1048576:
+                pass
+            self.assertEqual(engine("stop", blocked=True)["pid"], info["pid"])
+            self.assertEqual(engine("restart", blocked=True)["active"], 1)
+            client.send("pause_all")
+            client.until(id=1, status="paused")
+            restarted = engine("restart")
+            self.assertNotEqual(restarted["pid"], info["pid"])
+            self.assertEqual(restarted["active"], 0)
+            engine("stop", "stopped")
+            engine("status", "stopped")
+            self.requests.clear()
+            client.send("resume_all")
+            client.until(id=1, status="complete")
+            self.assertTrue(any(start > 0 for start, _ in self.requests))
+            engine("stop", "stopped")
+        self.verify_file()
+
     def test_restart_and_history(self):
         state = self.dest.parent / "state"
         with QueueClient(state) as client:

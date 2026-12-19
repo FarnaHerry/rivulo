@@ -10,6 +10,15 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 export enum class Action { pause, resume, cancel, retry, forget, forgetFiles };
+export enum class EngineCommand { status, start, stop, restart };
+
+export struct EngineReport {
+    EngineCommand command;
+    std::optional<aria2::EngineStats> stats;
+    bool running = false, blocked = false;
+    std::string error;
+    bool operator==(const EngineReport&) const = default;
+};
 
 export bool acceptsBatch(Action action, State state) {
     switch (action) {
@@ -33,6 +42,7 @@ export struct Change {
     bool activate = false;
     bool removalFailed = false;
     bool captureExpired = false;
+    std::optional<EngineReport> engine;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -240,7 +250,26 @@ export class DownloadService {
         }
     }
 
+    // A paused download can be resumed by GID in a fresh process, just as
+    // after an app restart. Never send its old handle to the new RPC session.
+    void checkProcess() {
+        if (!engine_ || engine_->alive()) return;
+        engine_.reset();
+        for (auto& [id, task] : tasks_) {
+            if (!task.active() || dormant_.contains(id)) continue;
+            if (task.status.state == State::paused) {
+                dormant_.insert(id);
+                continue;
+            }
+            task.status.state = State::failed;
+            task.status.speed = 0;
+            task.status.errorCode = "Engine exited";
+            publish(task);
+        }
+    }
+
     void refresh() {
+        checkProcess();
         for (auto& [id, task] : tasks_) {
             if (!task.active() || dormant_.contains(id)) continue;
             auto previous = task.status.state;
@@ -250,14 +279,7 @@ export class DownloadService {
                 task.status = std::move(status);
             } catch (const std::exception& ex) {
                 if (engine_ && !engine_->alive()) {
-                    engine_.reset();
-                    for (auto& [key, row] : tasks_) {
-                        if (!row.active() || dormant_.contains(key)) continue;
-                        row.status.state = State::failed;
-                        row.status.speed = 0;
-                        row.status.errorCode = "Engine exited";
-                        publish(row);
-                    }
+                    checkProcess();
                     return;
                 }
                 sink_({.error = ex.what()});
@@ -266,6 +288,39 @@ export class DownloadService {
             if (!task.active()) rememberFiles(task);
             publish(task, previous != task.status.state);
         }
+    }
+
+    void manageEngine(EngineCommand command) {
+        EngineReport report{command};
+        try {
+            checkProcess();
+            if (engine_ && (command == EngineCommand::stop || command == EngineCommand::restart)) {
+                // Recheck on the worker: a browser or tray command may have
+                // started a transfer since the user opened the monitor.
+                std::vector<std::uint64_t> paused;
+                for (const auto& [id, row] : tasks_) {
+                    if (!row.active() || dormant_.contains(id)) continue;
+                    if (row.status.state != State::paused || engine_->status(row.gid).state != State::paused) {
+                        report.blocked = true;
+                        break;
+                    }
+                    paused.push_back(id);
+                }
+                if (!report.blocked) {
+                    for (auto id : paused) store_->save(tasks_.at(id));
+                    dormant_.insert(paused.begin(), paused.end());
+                    auto stopped = std::move(engine_);
+                    stopped->shutdown();
+                }
+            }
+            if (!report.blocked && (command == EngineCommand::start || command == EngineCommand::restart))
+                engine();
+            if (engine_) report.stats = engine_->stats();
+        } catch (const std::exception& ex) {
+            report.error = ex.what();
+        }
+        report.running = engine_ != nullptr;
+        sink_({.engine = std::move(report)});
     }
 
     void flushSettings() {
@@ -343,6 +398,7 @@ export class DownloadService {
                 else cv_.wait(lock, stop, wake);
                 commands.swap(pending_);
             }
+            if (!commands.empty()) checkProcess();
             for (auto& command : commands) {
                 try { command(); }
                 catch (const std::exception& ex) { sink_({.error = ex.what()}); }
@@ -385,6 +441,10 @@ public:
                 sink_({.error = ex.what(), .saveFailed = true});
             }
         });
+    }
+
+    void engineCommand(EngineCommand command) {
+        post([this, command] { manageEngine(command); });
     }
 
     void dismiss(std::string url, fs::path capture = {}, bool useBrowser = false) {
