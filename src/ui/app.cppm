@@ -1160,7 +1160,7 @@ View AboutSettings(ModelPtr model) {
         Text(UseString(msg::aboutText)).With(FontSize(14)),
         Row {
           Image(icon).With(Frame{32, 32}),
-          Text("0.1.3   ·   MIT").With(FontSize(13), Foreground(c.on_surface_variant)),
+          Text("0.1.4   ·   MIT").With(FontSize(13), Foreground(c.on_surface_variant)),
           Spacer(),
           Button(UseString(msg::update)).OnClick([openPage] { openPage(desktop::projects.size()); }),
         }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
