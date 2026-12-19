@@ -64,22 +64,21 @@ export struct Link {
     }
 
     // Claim atomically against the native host's timeout before creating a task.
-    void claim() const {
-        if (!live()) throw std::runtime_error("Browser request expired");
+    bool claim() const {
+        if (!live()) return false;
         auto taking = fs::path(file).replace_extension(".taking");
-        if (!suggestion) { // Original 0.1.2 extension.
-            fs::rename(file, taking);
-            return;
-        }
         // Recheck ownership after the user spent time in the dialog. The host
         // only grants the claim while this exact download is still paused.
         auto checking = fs::path(file).replace_extension(".checking");
-        fs::rename(file, checking);
+        std::error_code ec;
+        fs::rename(file, suggestion ? checking : taking, ec);
+        if (ec == std::errc::no_such_file_or_directory) return false;
+        if (ec) throw std::system_error(ec);
+        if (!suggestion) return true; // Original 0.1.2 extension.
         auto limit = std::chrono::steady_clock::now() + 3s;
         while (fs::exists(checking) && std::chrono::steady_clock::now() < limit)
             std::this_thread::sleep_for(25ms);
-        if (fs::remove(checking) || !fs::exists(taking))
-            throw std::runtime_error("Browser download is no longer paused");
+        return !fs::remove(checking) && fs::exists(taking);
     }
     void finish(bool accepted) const {
         auto taking = fs::path(file).replace_extension(".taking");

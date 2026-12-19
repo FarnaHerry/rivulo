@@ -141,7 +141,7 @@ struct Model {
     adding = true;
   }
   std::function<void(Id, bool, std::string)> notify;
-  std::string saveError, removeError;
+  std::string saveError, removeError, captureExpired;
   struct Summary {
     int group;
     Status status;
@@ -1168,10 +1168,12 @@ View Desktop(ModelPtr model) {
   auto completed = UseString(msg::completedNotice), failed = UseString(msg::failedNotice);
   auto saveError = UseString(msg::saveError);
   auto removeError = UseString(msg::removeFailed);
+  auto captureExpired = UseString(msg::captureExpired);
   Lifecycle([=] {
     model->window = window;
     model->saveError = saveError;
     model->removeError = removeError;
+    model->captureExpired = captureExpired;
     model->toast = [toast](std::string message) { toast.Show(message); };
     model->notify = [weak = std::weak_ptr<Model>(model), scope, notifications, completed, failed, prefs = model->prefs]
                     (Id id, bool ok, std::string name) {
@@ -1185,7 +1187,7 @@ View Desktop(ModelPtr model) {
       }
     };
     return [model] { model->window.reset(); model->toast = {}; };
-  }, completed, failed, saveError, removeError);
+  }, completed, failed, saveError, removeError, captureExpired);
   UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
   Lifecycle([window, tray] { if (!tray) window.Show(); }, tray);
@@ -1302,7 +1304,9 @@ const Application application{
                   auto target = weak.lock();
                   if (!target) return;
                   if (change.activate) showDesktop(target, app);
-                  else if (change.preferences) {
+                  else if (change.captureExpired) {
+                    if (target->toast) target->toast(target->captureExpired);
+                  } else if (change.preferences) {
                     target->prefs = *change.preferences;
                     target->loaded = true;
                   } else if (change.task) target->update(std::move(*change.task));

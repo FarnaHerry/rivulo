@@ -31,6 +31,7 @@ export struct Change {
     bool saveFailed = false;
     bool activate = false;
     bool removalFailed = false;
+    bool captureExpired = false;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -386,10 +387,16 @@ public:
 
     void add(std::string url, fs::path path, Options options = {}, std::string reviewed = {}, fs::path capture = {}) {
         post([this, url = std::move(url), path = std::move(path), options = std::move(options), reviewed, capture]() mutable {
-            if (!capture.empty() && (!proposal_ || proposal_->file != capture || proposal_->url != reviewed))
-                throw std::runtime_error("Browser request expired");
+            if (!capture.empty() && (!proposal_ || proposal_->file != capture ||
+                                     proposal_->url != reviewed || url != reviewed)) {
+                sink_({.captureExpired = true});
+                return;
+            }
             auto retry = reviewed.empty() ? std::nullopt : std::exchange(proposal_, std::nullopt);
-            if (!capture.empty()) retry->claim();
+            if (!capture.empty() && !retry->claim()) {
+                sink_({.captureExpired = true});
+                return;
+            }
             try {
                 auto dest = fs::absolute(path).lexically_normal();
                 options.try_emplace("split", std::to_string(prefs_.connections));
@@ -412,7 +419,7 @@ public:
                 }
                 auto& task = tasks_.emplace(row.id, std::move(row)).first->second;
                 launch(task);
-                if (!capture.empty()) retry->finish(url == reviewed && task.status.state != State::failed);
+                if (!capture.empty()) retry->finish(task.status.state != State::failed);
             } catch (...) {
                 if (!capture.empty()) retry->finish(false);
                 throw;

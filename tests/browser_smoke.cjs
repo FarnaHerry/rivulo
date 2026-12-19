@@ -71,6 +71,7 @@ async function main() {
     await page.goto(base);
     const downloads = () => worker.evaluate(() => chrome.downloads.search({orderBy:["-startTime"]}));
     const latest = async () => (await downloads())[0];
+    let original;
     for (const [url, name, accepted] of [
       ["/sample.txt", "server-name.txt", false],
       ["/sample.txt", "server-name.txt", true],
@@ -83,6 +84,8 @@ async function main() {
       const offer = path.join(dir, file);
       assert.equal(fs.readFileSync(offer, "utf8"), base + url + "\n" + name);
       if (accepted) {
+        // Let Chrome finish filename selection during a longer desktop review.
+        if (url === "/sample.txt") await delay(11000);
         const taking = offer.replace(/\.capture$/, ".taking");
         fs.renameSync(offer, offer.replace(/\.capture$/, ".checking"));
         await waitFor(() => fs.existsSync(taking));
@@ -90,6 +93,15 @@ async function main() {
         fs.renameSync(taking, offer.replace(/\.capture$/, ".accepted"));
       } else fs.unlinkSync(offer);
       await waitFor(async () => (await latest()).state === (accepted ? "interrupted" : "complete"));
+      if (!accepted) {
+        original = (await latest()).filename;
+        assert.equal(fs.statSync(original).size, 1024 * 1024);
+      } else {
+        const copies = () => fs.readdirSync(path.dirname(original)).filter(f =>
+          /^(server-name|tiny).*\.txt(\.crdownload)?$/.test(f));
+        await waitFor(() => copies().length === 1);
+        assert.deepEqual(copies(), [path.basename(original)]);
+      }
       console.log(accepted ? "Desktop accepted, browser cancelled" : "Desktop declined, browser completed");
     }
     await panel.locator("#enabled").uncheck();
