@@ -8,6 +8,8 @@
 #pragma comment(lib, "shell32.lib")
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
+#elif defined(__linux__)
+extern "C" void g_set_prgname(const char*);
 #endif
 
 import std;
@@ -222,6 +224,10 @@ fs::path stateDirectory() {
 int wmain(int argc, wchar_t** argv) try {
 #else
 int main(int argc, char** argv) try {
+#endif
+#ifdef __linux__
+    // HUI creates plain GtkWindows. Set the Wayland app_id / X11 WM_CLASS before GTK starts.
+    g_set_prgname("rivulo");
 #endif
     const auto program = programPath();
     const auto exe = enginePath(program.parent_path());

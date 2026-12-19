@@ -1056,10 +1056,10 @@ View GeneralSettings(ModelPtr model) {
       AssociationSettings(model),
       panel(UseString(msg::desktop), Glyph::window, Column {
         Row {
-          Text(tray ? UseString(msg::minimize) : UseString(msg::noTray)).With(FontSize(14)),
+          Text(tray ? UseString(msg::closeToTray) : UseString(msg::noTray)).With(FontSize(14)),
           Spacer(),
-          Switch(tray && prefs.minimizeToTray).With(Enabled(tray)).OnChanged([model](bool on) {
-            model->change([on](Preferences& p) { p.minimizeToTray = on; });
+          Switch(tray && prefs.closeToTray).With(Enabled(tray)).OnChanged([model](bool on) {
+            model->change([on](Preferences& p) { p.closeToTray = on; });
           }),
         }.With(CrossAlign(CrossAxisAlignment::Center)),
         rule(c),
@@ -1068,7 +1068,7 @@ View GeneralSettings(ModelPtr model) {
             Text(UseString(msg::lightweight)).With(FontSize(14)),
             Text(UseString(msg::lightHint)).With(FontSize(12), Foreground(c.on_surface_variant)),
           }.With(Grow(), Spacing(4)),
-          Switch(tray && prefs.minimizeToTray && prefs.lightweight).With(Enabled(tray && prefs.minimizeToTray))
+          Switch(tray && prefs.closeToTray && prefs.lightweight).With(Enabled(tray && prefs.closeToTray))
               .OnChanged([model](bool on) { model->change([on](Preferences& p) { p.lightweight = on; }); }),
         }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
         rule(c),
@@ -1590,30 +1590,28 @@ View Desktop(ModelPtr model) {
     if (!tray) window.Show();
     else if (std::exchange(startup.background, false)) window.Hide();
   }, tray);
-  const bool hide = tray && model->loaded.Get() && model->prefs->minimizeToTray;
-  window.OnCloseRequest([model, app] {
+  // Minimize stays native, including requests from the Windows taskbar.
+  window.OnCloseRequest([window, model, app, scope] {
     if (model->retired || model->quitting) return false;
-    model->quitting = true;
-    app.Quit();
-    return true;
+    if (!model->loaded.Get() || !model->prefs->closeToTray || !app.SystemTray().IsAvailable()) {
+      model->quitting = true;
+      app.Quit();
+      return true;
+    }
+    if (!model->prefs->lightweight) {
+      window.Hide();
+      return true;
+    }
+    // Retire this window only. The application owns the tray, queue and restore callback.
+    model->retired = true;
+    scope.Launch([model, app]() -> Task<void> {
+      while (model->retired && !model->quitting) {
+        co_await Delay(std::chrono::milliseconds(600));
+        if (model->retired && !app.SystemTray().IsAvailable()) showDesktop(model, app);
+      }
+    });
+    return false;
   });
-  window.OnMinimizeRequest([window, model, app, hide, scope] {
-    if (!hide || !app.SystemTray().IsAvailable()) return false;
-    if (model->prefs->lightweight) {
-      // Close after the native minimize callback unwinds. Retain app state and the task queue.
-      scope.Launch([model, window, app]() -> Task<void> {
-        co_await Delay(std::chrono::milliseconds(0));
-        if (!window.IsOpen() || model->quitting || !app.SystemTray().IsAvailable()) co_return;
-        model->retired = true;
-        window.Close();
-        while (model->retired && !model->quitting) {
-          co_await Delay(std::chrono::milliseconds(600));
-          if (model->retired && !app.SystemTray().IsAvailable()) showDesktop(model, app);
-        }
-      });
-    } else window.Hide();
-    return true;
-  }, hide);
   const bool wide = UseViewportClass() == ViewportClass::Expanded;
   const auto page = model->page.Get();
   const bool adding = model->adding.Get();
@@ -1729,6 +1727,9 @@ const Application application{
         .show_debug_overlay = false,
         .quit_on_last_window_closed = false,
         .application_hooks = {[](ApplicationContext& context) {
+#ifdef __linux__
+          desktop::installWindowIcon(startup.program);
+#endif
           auto model = std::make_shared<Model>();
           context.Provide(model);
           auto app = UseApplication();

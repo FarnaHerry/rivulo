@@ -259,7 +259,7 @@ class EngineTest(unittest.TestCase):
         doc = json.loads(settings.read_bytes())
         self.assertEqual(doc["download"]["connectionsPerDownload"], 5)
         self.assertEqual(doc["download"]["directory"], prefs[2])
-        self.assertFalse(doc["behavior"]["minimizeToTray"])
+        self.assertFalse(doc["behavior"]["closeToTray"])
         self.assertEqual(doc["appearance"], dict(theme="dark", language="system"))
         with closing(sqlite3.connect(db)) as conn, conn:
             self.assertEqual(conn.execute("SELECT * FROM preferences").fetchone(), prefs)
@@ -282,6 +282,8 @@ class EngineTest(unittest.TestCase):
         default = json.loads(settings.read_bytes())
         self.assertEqual(default["version"], 1)
         self.assertEqual(default["behavior"]["homePage"], "all")
+        self.assertTrue(default["behavior"]["closeToTray"])
+        self.assertNotIn("minimizeToTray", default["behavior"])
         self.assertEqual(default["download"]["connectionsPerDownload"], 64)
         self.assertEqual(default["bittorrent"]["seedMinutes"], -1)
         self.assertEqual(default["bittorrent"]["uploadSlots"], 4)

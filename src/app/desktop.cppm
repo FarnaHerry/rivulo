@@ -22,6 +22,14 @@ module;
 #include <crt_externs.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
+#elif defined(__linux__)
+// GTK is linked by HUI. Keep GTK headers and their macros out of the C++ module.
+extern "C" {
+    struct _GdkDisplay* gdk_display_get_default();
+    struct _GtkIconTheme* gtk_icon_theme_get_for_display(struct _GdkDisplay*);
+    void gtk_icon_theme_add_search_path(struct _GtkIconTheme*, const char*);
+    void gtk_window_set_default_icon_name(const char*);
+}
 #endif
 #endif
 
@@ -31,6 +39,18 @@ import nlohmann.json;
 
 namespace rivulo::desktop {
 namespace fs = std::filesystem;
+
+#ifdef __linux__
+// Run after GTK initialization and before HUI creates the first window. Portable
+// bundles also carry the icon beside the executable, outside the system theme.
+export void installWindowIcon(const fs::path& program) {
+    if (auto display = gdk_display_get_default()) {
+        auto theme = gtk_icon_theme_get_for_display(display);
+        gtk_icon_theme_add_search_path(theme, (program.parent_path() / "icons").c_str());
+    }
+    gtk_window_set_default_icon_name("rivulo");
+}
+#endif
 
 export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
 #ifdef _WIN32
@@ -406,10 +426,17 @@ export bool associate(const fs::path& program, std::size_t index) try {
             executable.string().contains(char(96))) return false;
         auto dir = base / "applications";
         fs::create_directories(dir);
+        const auto icon = program.parent_path() / "icons/hicolor/128x128/apps/rivulo.png";
+        if (fs::is_regular_file(icon)) {
+            auto local = base / "icons/hicolor/128x128/apps/rivulo-portable.png";
+            fs::create_directories(local.parent_path());
+            fs::copy_file(icon, local, fs::copy_options::overwrite_existing);
+        }
         entry = "rivulo-portable.desktop";
         auto temp = dir / (entry + "." + std::to_string(getpid()));
         std::ofstream out(temp);
-        out << "[Desktop Entry]\nType=Application\nName=Rivulo\nNoDisplay=true\nExec=\"";
+        out << "[Desktop Entry]\nType=Application\nName=Rivulo\nNoDisplay=true\nStartupWMClass=rivulo\n"
+               "Icon=rivulo-portable\nExec=\"";
         for (char c : executable.string()) { if (c == '%') out << '%'; out << c; }
         out << "\" %u\nMimeType=";
         for (auto type : types) out << type << ';';

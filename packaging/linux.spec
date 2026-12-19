@@ -20,4 +20,6 @@ cp -a "@TREE@/." "%{buildroot}/"
 /opt/rivulo
 /usr/bin/rivulo
 /usr/share/applications/rivulo.desktop
+/usr/share/icons/hicolor/64x64/apps/rivulo.png
+/usr/share/icons/hicolor/128x128/apps/rivulo.png
 /usr/share/icons/hicolor/512x512/apps/rivulo.png

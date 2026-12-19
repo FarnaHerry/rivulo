@@ -20,7 +20,8 @@ description: 接入 HuxerUI 或修改 Rivulo 窗口、页面、交互和界面�
 
 - 桌面窗口用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。仅设置页通过 `UseThemeAction` 切换主题，从当前交互位置启动圆形过渡，遵守减少动态效果偏好。
 - 任务列表、设置和弹窗共用 `UseScrollRail()`，留白放在滚动内容内，防止滑块遮挡控件。取消、Esc 和点击遮罩都要验证。动作按钮使用 OnClick，切换控件才使用 OnChanged。
-- 轻量模式关闭原生窗口，用应用级句柄和任务保留托盘、队列、通知及草稿。验证从托盘和二次启动恢复，确保普通关闭仍能退出。
+- 保留系统最小化，仅主窗口关闭请求可收至托盘。轻量模式下释放原生窗口，用应用级句柄和任务保留托盘、队列、通知及草稿。禁用托盘或托盘不可用时应退出，浏览器确认窗仍独立取消。
+- Linux 在 GTK 初始化前设置程序名 rivulo，窗口图标名、桌面启动项和 hicolor 图标需匹配。
 - Firefox 用 `manifest.firefox.json` 及 `allowed_extensions`，Chromium 用 `manifest.json` 及 `allowed_origins`。安装仅由用户点击触发。
 - 默认打开方式逐项展示系统有效关联。进入常规页、窗口重新激活和手动刷新时在后台查询，区分未关联与查询失败。
 - 任务草稿与默认设置分开。偏好通过 `DownloadService` 在后台读写，新建下载使用 `Dialog`，托盘新建不会覆盖已有草稿。检查跟随系统、重启恢复和最小窗口下的滚动。

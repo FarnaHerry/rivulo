@@ -5,11 +5,13 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 import zipfile
 
@@ -173,9 +175,35 @@ def macos(tmp):
     verify(tmp / "zip/Rivulo.app/Contents/MacOS", True)
 
 
+def verify_linux_window(exe, tmp):
+    # Xvfb has no installed Rivulo launcher. The portable bundle must supply a real icon.
+    env = dict(os.environ, GDK_BACKEND="x11", RIVULO_STATE_DIR=str(tmp / "window-state"), RIVULO_UI_SMOKE="1")
+    with subprocess.Popen([exe], env=env, cwd=tmp) as app:
+        props = ""
+        deadline = time.monotonic() + 20
+        while app.poll() is None and time.monotonic() < deadline:
+            result = subprocess.run(["xprop", "-name", "Rivulo", "-len", "64", "-f", "_NET_WM_ICON", "32c",
+                                     "WM_CLASS", "_NET_WM_ICON"], capture_output=True, text=True)
+            if not result.returncode:
+                props = result.stdout
+                if re.search(r"_NET_WM_ICON.*= [1-9]", props):
+                    break
+            time.sleep(.05)
+        assert app.wait(timeout=10) == 0
+        print("X11 taskbar properties", props[:250], flush=True)
+        assert re.search(r'WM_CLASS.*"rivulo"', props, re.I), props
+        assert re.search(r"_NET_WM_ICON.*= [1-9]", props), props
+
+
 def linux(tmp):
     tree = tmp / "root"
     binary = stage(tree / "opt/rivulo")
+    icon = ROOT / "assets/rivulo.png"
+    for size, src in [(64, ROOT / "resources/images/rivulo.png"), (128, ROOT / "extension/icon128.png"),
+                      (512, icon)]:
+        relative = f"icons/hicolor/{size}x{size}/apps/rivulo.png"
+        copy(src, binary / relative)
+        copy(src, tree / "usr/share" / relative)
     exe = binary / PROGRAM
     run("readelf", "-d", exe)
     # mcpp adds its compiler runtime directories even when the executable only
@@ -190,15 +218,15 @@ def linux(tmp):
                 not line.split(" => ")[1].startswith(("/lib/", "/usr/lib/", "/lib64/"))):
             raise ValueError("Unexpected non-system runtime: " + line)
     verify(binary, True)
+    if os.environ.get("GDK_BACKEND") == "x11" and shutil.which("xprop"):
+        verify_linux_window(exe, tmp)
     with tarfile.open(DIST / (NAME + ".tar.gz"), "w:gz") as archive:
         archive.add(binary, arcname="Rivulo")
     with tarfile.open(DIST / (NAME + ".tar.gz")) as archive:
         archive.extractall(tmp / "tar", filter="data")
     verify(tmp / "tar/Rivulo")
     desktop = ROOT / "packaging/rivulo.desktop"
-    icon = ROOT / "assets/rivulo.png"
     copy(desktop, tree / "usr/share/applications/rivulo.desktop")
-    copy(icon, tree / "usr/share/icons/hicolor/512x512/apps/rivulo.png")
     (tree / "usr/bin").mkdir(parents=True)
     (tree / "usr/bin/rivulo").symlink_to("/opt/rivulo/rivulo")
 

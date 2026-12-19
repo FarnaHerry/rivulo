@@ -16,7 +16,7 @@ export struct Preferences {
     Appearance appearance = Appearance::system;
     std::string folder; // UTF-8, empty follows the user's Downloads directory.
     int connections = defaultConnections;
-    bool minimizeToTray = true;
+    bool closeToTray = true;
     bool notifications = true;
     Language language = Language::system;
     HomePage home = HomePage::all;
@@ -76,7 +76,8 @@ Preferences parse(const Json& doc) {
     p.appearance = static_cast<Appearance>(choice(appearance, "theme", themes));
     p.language = static_cast<Language>(choice(appearance, "language", languages));
     p.home = static_cast<HomePage>(choice(behavior, "homePage", homePages));
-    p.minimizeToTray = behavior.value("minimizeToTray", p.minimizeToTray);
+    p.closeToTray = behavior.contains("closeToTray") ? behavior.at("closeToTray").get<bool>()
+                                                    : behavior.value("minimizeToTray", p.closeToTray);
     p.notifications = behavior.value("notifications", p.notifications);
     p.lightweight = behavior.value("lightweightMode", p.lightweight);
     p.folder = download.value("directory", p.folder);
@@ -149,7 +150,8 @@ public:
         doc["appearance"]["theme"] = themes.at(static_cast<int>(p.appearance));
         doc["appearance"]["language"] = languages.at(static_cast<int>(p.language));
         doc["behavior"]["homePage"] = homePages.at(static_cast<int>(p.home));
-        doc["behavior"]["minimizeToTray"] = p.minimizeToTray;
+        doc["behavior"].erase("minimizeToTray");
+        doc["behavior"]["closeToTray"] = p.closeToTray;
         doc["behavior"]["notifications"] = p.notifications;
         doc["behavior"]["lightweightMode"] = p.lightweight;
         doc["download"]["directory"] = p.folder;

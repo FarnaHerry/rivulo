@@ -6,5 +6,6 @@ Comment[zh_CN]=管理下载任务
 Exec=rivulo %u
 MimeType=application/x-bittorrent;x-scheme-handler/magnet;x-scheme-handler/ed2k;
 Icon=rivulo
+StartupWMClass=rivulo
 Terminal=false
 Categories=Network;FileTransfer;
