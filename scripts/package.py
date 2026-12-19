@@ -154,6 +154,14 @@ def macos(tmp):
     run("iconutil", "-c", "icns", icons, "-o", app / "Contents/Resources/Rivulo.icns")
     plist = dict(CFBundleIdentifier=APP_ID, CFBundleName="Rivulo", CFBundleExecutable=PROGRAM,
                  CFBundlePackageType="APPL", CFBundleIconFile="Rivulo.icns",
+                 CFBundleDocumentTypes=[dict(CFBundleTypeName="BitTorrent", CFBundleTypeRole="Viewer",
+                                             LSHandlerRank="Alternate", LSItemContentTypes=["org.bittorrent.torrent"])],
+                 UTImportedTypeDeclarations=[dict(UTTypeIdentifier="org.bittorrent.torrent",
+                                                  UTTypeConformsTo=["public.data"],
+                                                  UTTypeTagSpecification={"public.filename-extension": ["torrent"],
+                                                                          "public.mime-type": "application/x-bittorrent"})],
+                 CFBundleURLTypes=[dict(CFBundleURLName=APP_ID + "." + scheme, CFBundleURLSchemes=[scheme],
+                                        CFBundleTypeRole="Viewer") for scheme in ("magnet", "ed2k")],
                  CFBundleVersion=VERSION, CFBundleShortVersionString=VERSION,
                  NSHighResolutionCapable=True, NSPrincipalClass="NSApplication")
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(plist))

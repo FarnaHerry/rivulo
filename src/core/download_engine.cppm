@@ -15,7 +15,10 @@ struct EngineLimits {
 };
 
 bool isTorrent(const std::string& url) {
-    return url.ends_with(".torrent") && !url.contains("://");
+    constexpr std::string_view suffix = ".torrent";
+    return url.size() >= suffix.size() && !url.contains("://") && !url.starts_with("magnet:") &&
+        std::ranges::equal(std::string_view(url).substr(url.size() - suffix.size()), suffix,
+            [](unsigned char a, unsigned char b) { return std::tolower(a) == b; });
 }
 
 struct TaskStatus {

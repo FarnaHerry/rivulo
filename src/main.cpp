@@ -234,6 +234,24 @@ int main(int argc, char** argv) try {
         auto text = fs::path(argv[index]).u8string();
         return std::string(text.begin(), text.end());
     };
+    if ((argc == 3 && arg(1) == "--open") ||
+        (argc == 2 && (rivulo::isTorrent(arg(1)) || arg(1).starts_with("magnet:") ||
+                       arg(1).starts_with("ed2k:") || arg(1).starts_with("file:///")))) {
+        const auto root = stateDirectory();
+        auto value = arg(argc - 1);
+        if (rivulo::isTorrent(value) && fs::path(argv[argc - 1]).is_relative()) {
+            auto absolute = fs::absolute(argv[argc - 1]).u8string();
+            value.assign(absolute.begin(), absolute.end());
+        }
+        rivulo::inbox::submitOpen(root, std::move(value));
+        rivulo::DesktopInstance instance(root, true);
+        if (instance.root.empty()) {
+            rivulo::DesktopInstance::allowActivation(root);
+            fs::create_directory(root / "activate-window");
+            return 0;
+        }
+        return rivulo::ui::run(exe, instance.root, downloads(), program);
+    }
     if (argc == 2 && (arg(1) == "--browser-capture" || arg(1) == "--browser-open")) {
         rivulo::DesktopInstance instance(stateDirectory(), true);
         if (instance.root.empty()) return 0;

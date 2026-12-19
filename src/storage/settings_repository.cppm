@@ -10,6 +10,7 @@ using Json = nlohmann::json;
 export enum class Appearance { system, light, dark };
 
 export enum class Language { system, chinese, english };
+export enum class HomePage { all, active, finished, monitor, extensions, settings };
 
 export struct Preferences {
     Appearance appearance = Appearance::system;
@@ -18,6 +19,7 @@ export struct Preferences {
     bool minimizeToTray = true;
     bool notifications = true;
     Language language = Language::system;
+    HomePage home = HomePage::all;
     bool lightweight = false;
     int concurrent = EngineLimits{}.concurrent;
     int bandwidth = EngineLimits{}.bandwidth; // MiB/s, zero means unlimited.
@@ -45,6 +47,7 @@ export struct Preferences {
 namespace {
 constexpr std::array themes{"system", "light", "dark"};
 constexpr std::array languages{"system", "zh-CN", "en"};
+constexpr std::array homePages{"all", "active", "finished", "monitor", "extensions", "settings"};
 
 int number(const Json& group, const char* key, int fallback, int low, int high) {
     if (!group.contains(key)) return fallback;
@@ -72,6 +75,7 @@ Preferences parse(const Json& doc) {
     auto network = get("network"), bt = get("bittorrent"), ed = get("ed2k");
     p.appearance = static_cast<Appearance>(choice(appearance, "theme", themes));
     p.language = static_cast<Language>(choice(appearance, "language", languages));
+    p.home = static_cast<HomePage>(choice(behavior, "homePage", homePages));
     p.minimizeToTray = behavior.value("minimizeToTray", p.minimizeToTray);
     p.notifications = behavior.value("notifications", p.notifications);
     p.lightweight = behavior.value("lightweightMode", p.lightweight);
@@ -144,6 +148,7 @@ public:
         doc["version"] = 1;
         doc["appearance"]["theme"] = themes.at(static_cast<int>(p.appearance));
         doc["appearance"]["language"] = languages.at(static_cast<int>(p.language));
+        doc["behavior"]["homePage"] = homePages.at(static_cast<int>(p.home));
         doc["behavior"]["minimizeToTray"] = p.minimizeToTray;
         doc["behavior"]["notifications"] = p.notifications;
         doc["behavior"]["lightweightMode"] = p.lightweight;

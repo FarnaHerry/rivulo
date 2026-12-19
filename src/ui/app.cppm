@@ -96,9 +96,12 @@ struct Model {
   bool standalone = false;
   fs::path activeOffer;
   std::optional<WindowHandle> reviewWindow;
+  bool systemRequest() const {
+    return isTorrent(reviewing) || reviewing.starts_with("magnet:") || reviewing.starts_with("ed2k:");
+  }
   void leaveForm(bool ignore = false) {
     if (!reviewing.empty()) {
-      if (ignore || !capture.empty())
+      if (ignore || !capture.empty() || systemRequest())
         service->dismiss(std::exchange(reviewing, {}), std::exchange(capture, {}));
       else proposed = std::exchange(reviewing, {});
     }
@@ -118,6 +121,7 @@ struct Model {
   huxerui::State<bool> operating{false};
   bool inspecting = false;
   huxerui::State<bool> loaded{false};
+  huxerui::State<bool> associating{false};
   std::chrono::steady_clock::time_point revealUntil{};
 
   void change(auto mutation) {
@@ -303,7 +307,7 @@ View NewTask(ModelPtr model) {
     ScrollView {
       Column {
         captured ? CaptureSummary(model, c) : View(Row {
-          TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(msg::url)).Placeholder(UseString(msg::urlHint))
+          TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(isTorrent(url->text) ? msg::torrentType : msg::url)).Placeholder(UseString(msg::urlHint))
               .LeadingIcon(symbol(Glyph::link))
               .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow()),
           Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
@@ -382,7 +386,7 @@ View NewTask(ModelPtr model) {
       Theme(ThemeDefinition{}.Set(ButtonStyle{
           .background = c.background, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),
-        Button(UseString(model->reviewing.empty() ? msg::cancel :
+        Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
             model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
           if (captured && model->window) {
             if (model->capture.empty()) return;
@@ -695,16 +699,13 @@ View TitleBar(ModelPtr model) {
          Background(c.surface), CrossAlign(CrossAxisAlignment::Center));
 }
 
-View selector(Glyph glyph, std::string title, bool selected, const ColorScheme& c, std::function<void()> click) {
-  auto fg = selected ? c.primary : c.on_surface_variant;
+View choiceRow(std::string label, std::vector<std::string> choices, std::size_t selected,
+               std::function<void(std::size_t)> change) {
   return Row {
-    mark(glyph, fg, 17),
-    Text(title).With(FontSize(14), Foreground(fg)),
-  }.With(Spacing(7), MainAlign(MainAxisAlignment::Center), CrossAlign(CrossAxisAlignment::Center),
-         Frame{.height = 40}, Grow(), CornerRadius(8), Focusable(true), feedback(c.primary),
-         Background(selected ? c.primary_container : c.background),
-         Semantics{.role = SemanticRole::Button, .label = title})
-   .OnClick(std::move(click));
+    Text(label).With(FontSize(14), Grow()),
+    Select(choices, selected, [](const std::string& text) { return Text(text).Key(text); })
+        .OnChanged(std::move(change)).With(Frame{.width = 204}, Semantics{.label = label}),
+  }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center));
 }
 
 View panel(std::string title, Glyph iconId, View body, const ColorScheme& c, View actions = {}) {
@@ -962,32 +963,64 @@ View EngineSettings(ModelPtr model, SettingsPage section) {
 }
 
 [[huxerui::composable]]
+View AssociationSettings(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  auto scope = UseApplicationTaskScope();
+  auto failed = UseString(msg::associationError), sent = UseString(msg::associationSent);
+  auto button = [&](std::size_t index) {
+    return Button(UseString(desktop::systemPicker ? msg::openSettings : msg::setHandler))
+      .With(Enabled(!model->associating.Get())).OnClick([=] {
+        if (model->associating.Get()) return;
+        model->associating = true;
+        model->error = std::string{};
+        scope.Launch([model, failed, sent, index]() -> Task<void> {
+          auto ok = co_await RunWorker([index] { return desktop::associate(startup.program, index); });
+          model->associating = false;
+          if (!ok) model->error = failed;
+          else if (!desktop::systemPicker && model->toast) model->toast(sent);
+        });
+      });
+  };
+  if constexpr (desktop::systemPicker) {
+    return panel(UseString(msg::openWith), Glyph::link, Column {
+      Text(UseString(msg::openTypes)).With(FontSize(14)),
+      Text(UseString(msg::openHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
+    }.With(Spacing(6)), c, button(0));
+  }
+  auto row = [&](std::string name, std::size_t index) {
+    return Row{Text(name).With(Grow(), FontSize(14)), button(index)}
+        .With(Spacing(10), CrossAlign(CrossAxisAlignment::Center));
+  };
+  return panel(UseString(msg::openWith), Glyph::link, Column {
+    row(UseString(msg::torrentType), 0),
+    row(UseString(msg::magnetType), 1),
+    row(UseString(msg::ed2kType), 2),
+    Text(UseString(msg::chooseType)).With(FontSize(13), Foreground(c.on_surface_variant)),
+  }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Stretch)), c);
+}
+
+[[huxerui::composable]]
 View GeneralSettings(ModelPtr model) {
   const auto& c = UseTheme().colors;
   auto choose = UseThemeAction(model);
   const auto prefs = model->prefs.Get();
-  auto mode = prefs.appearance;
+  auto groups = UseGroups();
   auto tray = UseApplication().SystemTray().IsAvailable();
   return Column {
-      panel(UseString(msg::appearance), Glyph::sun, Column {
-        Row {
-          selector(Glyph::system, UseString(msg::system), mode == Appearance::system, c, [choose] { choose(Appearance::system); }),
-          selector(Glyph::sun, UseString(msg::light), mode == Appearance::light, c, [choose] { choose(Appearance::light); }),
-          selector(Glyph::moon, UseString(msg::dark), mode == Appearance::dark, c, [choose] { choose(Appearance::dark); }),
-        }.With(Spacing(8)),
-        Text(UseString(msg::language)).With(FontSize(14)),
-        Row {
-          selector(Glyph::system, UseString(msg::system), prefs.language == Language::system, c, [model] {
-            model->change([](Preferences& p) { p.language = Language::system; });
-          }),
-          selector(Glyph::all, "简体中文", prefs.language == Language::chinese, c, [model] {
-            model->change([](Preferences& p) { p.language = Language::chinese; });
-          }),
-          selector(Glyph::all, "English", prefs.language == Language::english, c, [model] {
-            model->change([](Preferences& p) { p.language = Language::english; });
-          }),
-        }.With(Spacing(8)),
-      }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      panel(UseString(msg::interfaceTitle), Glyph::sun, Column {
+        choiceRow(UseString(msg::homePage), {groups[0], groups[1], groups[2], UseString(msg::monitor),
+            UseString(msg::extensionsTab), UseString(msg::settings)}, static_cast<std::size_t>(prefs.home),
+            [model](std::size_t i) {
+              model->change([i](Preferences& p) { p.home = static_cast<HomePage>(i); });
+            }),
+        choiceRow(UseString(msg::appearance), {UseString(msg::system), UseString(msg::light), UseString(msg::dark)},
+            static_cast<std::size_t>(prefs.appearance), [choose](std::size_t i) { choose(static_cast<Appearance>(i)); }),
+        choiceRow(UseString(msg::language), {UseString(msg::system), "简体中文", "English"},
+            static_cast<std::size_t>(prefs.language), [model](std::size_t i) {
+              model->change([i](Preferences& p) { p.language = static_cast<Language>(i); });
+            }),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c),
+      AssociationSettings(model),
       panel(UseString(msg::desktop), Glyph::window, Column {
         Row {
           Text(tray ? UseString(msg::minimize) : UseString(msg::noTray)).With(FontSize(14)),
@@ -1075,13 +1108,18 @@ View AboutSettings(ModelPtr model) {
         model->error = failed;
     });
   };
+  const bool dark = UseTheme().brightness == ThemeBrightness::Dark;
+  const auto images = std::array{icon, ::app::images::aria2,
+      dark ? ::app::images::github_white : ::app::images::github,
+      dark ? ::app::images::hui_dark : ::app::images::hui};
   auto project = [=](std::string name, std::size_t index) {
     auto url = std::string("github.com/") + desktop::projects.at(index);
     return Row {
+      Image(images.at(index)).With(Frame{23, 23}),
       Head(name, 14, c.on_surface),
       Spacer(),
       Text(url + " ↗").With(FontSize(13), Foreground(c.primary)),
-    }.With(Frame{.height = 38}, Padding(6), CornerRadius(8), Focusable(true), feedback(c.primary),
+    }.With(Frame{.height = 38}, Spacing(10), Padding(6), CornerRadius(8), Focusable(true), feedback(c.primary),
            CrossAlign(CrossAxisAlignment::Center), Semantics{.role = SemanticRole::Button, .label = url})
      .OnClick([openPage, index] { openPage(index); });
   };
@@ -1664,7 +1702,6 @@ const Application application{
           auto tray = app.SystemTray();
           auto show = [model, app] { showDesktop(model, app); };
           tray.OnActivate(show);
-          context.OnActivation([show](ApplicationActivation) { show(); });
 
           auto scope = UseApplicationTaskScope();
           if (auto smoke = std::getenv("RIVULO_UI_SMOKE")) {
@@ -1694,6 +1731,14 @@ const Application application{
                     if (target->toast) target->toast(target->captureExpired);
                   } else if (change.preferences) {
                     target->prefs = *change.preferences;
+                    if (!target->loaded.Get() && target->page.Get() == DesktopPage::tasks) {
+                      switch (change.preferences->home) {
+                        case HomePage::monitor: target->page = DesktopPage::monitor; break;
+                        case HomePage::extensions: target->page = DesktopPage::extensions; break;
+                        case HomePage::settings: target->page = DesktopPage::settings; break;
+                        default: target->filter = static_cast<int>(change.preferences->home); break;
+                      }
+                    }
                     target->loaded = true;
                   } else if (change.task) target->update(std::move(*change.task));
                   else if (change.forgotten) {
@@ -1704,7 +1749,10 @@ const Application application{
                     ++target->revision;
                   } else if (change.removalFailed) target->error = target->removeError;
                   else if (!change.proposed.empty()) {
-                    if (change.capture.empty()) target->proposed = change.proposed;
+                    if (change.fromSystem && !target->adding.Get() && !target->removing.Get() && !target->details.Get()) {
+                      showDesktop(target, app);
+                      target->begin(change.proposed);
+                    } else if (change.capture.empty()) target->proposed = change.proposed;
                     else if (!target->quitting) {
                       openReview(target, change, app);
                       scope.Launch([weak, capture = change.capture]() -> Task<void> {
@@ -1726,6 +1774,24 @@ const Application application{
                   else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
                 });
               }, true, startup.downloads);
+          auto activate = [show, model]([[maybe_unused]] const ApplicationActivation& activation) {
+            show();
+#ifdef __APPLE__
+            if (auto url = std::get_if<UrlActivation>(&activation)) service->openFromSystem(url->url.ToString());
+            if (auto files = std::get_if<FileActivation>(&activation))
+              for (const auto& ref : files->files)
+                if (auto path = ref.AsFile()) {
+                  model->grants.push_back(ref);
+                  service->openFromSystem(path->Path());
+                }
+#endif
+          };
+          context.OnActivation(activate);
+#ifdef __APPLE__
+          if (const auto& initial = app.StartupActivation(); initial &&
+              (std::holds_alternative<FileActivation>(*initial) || std::holds_alternative<UrlActivation>(*initial)))
+            activate(*initial);
+#endif
         }},
     },
 };

@@ -281,6 +281,7 @@ class EngineTest(unittest.TestCase):
         self.desktop(root)
         default = json.loads(settings.read_bytes())
         self.assertEqual(default["version"], 1)
+        self.assertEqual(default["behavior"]["homePage"], "all")
         self.assertEqual(default["download"]["connectionsPerDownload"], 64)
         self.assertEqual(default["bittorrent"]["seedMinutes"], -1)
         self.assertEqual(default["bittorrent"]["uploadSlots"], 4)
@@ -289,7 +290,7 @@ class EngineTest(unittest.TestCase):
                                                portMapping=True, previewPriority=False))
         with closing(sqlite3.connect(root / "rivulo.db")) as conn:
             self.assertFalse(conn.execute("PRAGMA table_info(preferences)").fetchall())
-        for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}',
+        for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}', b'{"behavior":{"homePage":"other"}}',
                         b'{"bittorrent":{"seedMinutes":-2}}', b'{"ed2k":{"uploadSlots":0}}']:
             settings.write_bytes(invalid)
             self.desktop(root)
@@ -300,6 +301,38 @@ class EngineTest(unittest.TestCase):
         self.desktop(root)
         self.assertEqual(settings.read_bytes(), future)
         self.assertFalse(list(root.glob("settings.json.tmp-*")))
+
+    @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
+    def test_system_open(self):
+        if sys.platform == "darwin" and not any(p.suffix == ".app" for p in EXE.parents):
+            self.skipTest("requires the packaged macOS app")
+        root = self.dest.parent / "system-open"
+        root.mkdir()
+        settings = root / "settings.json"
+        settings.write_text(json.dumps({"behavior": {"homePage": "monitor"}}))
+        env = dict(os.environ, RIVULO_STATE_DIR=str(root), RIVULO_UI_SMOKE="1")
+        torrent = root / "测试 example.TORRENT"
+        torrent.write_bytes(b"de")
+        magnet = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=test.torrent"
+        ed2k = "ed2k://|file|example.bin|1|" + "a" * 32 + "|/"
+
+        def invoke(*args):
+            return subprocess.run([EXE, *args], env=env, capture_output=True, timeout=20).returncode
+
+        for bad in [self.base + "/file", "ed2k://|server|example.org|1000|/", str(settings),
+                    str(root / "missing.torrent"), "file:///bad%zz.torrent", magnet + "\ninvalid"]:
+            self.assertNotEqual(invoke("--open", bad), 0)
+        self.assertNotEqual(invoke("add", magnet), 0)
+        self.assertFalse(list((root / "inbox").glob("*")))
+        self.assertEqual(invoke("--open", str(torrent)), 0)
+        self.assertEqual(invoke(torrent.as_uri()), 0)
+        self.assertEqual(invoke(magnet), 0)
+        self.assertEqual(invoke("--open", ed2k.replace("|", "%7C")), 0)
+        pending = [p.read_text(encoding="utf8") for p in (root / "inbox").glob("*.open")]
+        self.assertCountEqual(pending, [str(torrent), str(torrent), magnet, ed2k])
+        self.assertEqual(json.loads(settings.read_bytes())["behavior"]["homePage"], "monitor")
+        with closing(sqlite3.connect(root / "rivulo.db")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM tasks").fetchone()[0], 0)
 
     def test_engine_monitor(self):
         with QueueClient(self.dest.parent / "monitor") as client:

@@ -34,6 +34,7 @@ export struct Change {
     std::uint64_t forgotten = 0;
     std::string error;
     std::string proposed;
+    bool fromSystem = false;
     fs::path capture;
     fs::path suggestedName;
     std::uint64_t browserSize = 0;
@@ -379,7 +380,7 @@ export class DownloadService {
                         sink_({.proposed = browser_->url, .capture = browser_->file,
                                .suggestedName = suggestedName(*browser_), .browserSize = browser_->size});
                     if (!proposal_ && (proposal_ = inbox::next(root_, false)))
-                        sink_({.proposed = proposal_->url});
+                        sink_({.proposed = proposal_->url, .fromSystem = proposal_->file.extension() == ".open"});
                 } catch (const std::exception&) {
                     inboxFailed_ = true;
                     sink_({.error = "Unable to read link inbox"});
@@ -445,6 +446,13 @@ public:
 
     void engineCommand(EngineCommand command) {
         post([this, command] { manageEngine(command); });
+    }
+
+    void openFromSystem(std::string item) {
+        post([this, item = std::move(item)] {
+            try { inbox::submitOpen(root_, item); }
+            catch (const std::exception& ex) { sink_({.error = ex.what()}); }
+        });
     }
 
     void dismiss(std::string url, fs::path capture = {}, bool useBrowser = false) {

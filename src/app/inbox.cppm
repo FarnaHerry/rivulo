@@ -8,6 +8,7 @@ export module rivulo.inbox;
 import std;
 import rivulo.instance;
 import rivulo.desktop;
+import rivulo.download_engine;
 import nlohmann.json;
 
 namespace rivulo::inbox {
@@ -34,9 +35,8 @@ export bool safeName(const std::string& name) {
              stem.back() >= '0' && stem.back() <= '9');
 }
 
-export fs::path submit(const fs::path& root, const std::string& url, bool capture = false,
-                       std::optional<std::string> suggestion = {}, std::uint64_t size = 0) {
-    if (!valid(url)) throw std::invalid_argument("Expected an HTTP(S) link");
+fs::path enqueue(const fs::path& root, const std::string& url, const char* suffix,
+                 std::optional<std::string> suggestion = {}, std::uint64_t size = 0) {
     auto dir = root / "inbox";
     fs::create_directories(dir);
     std::random_device rng;
@@ -44,13 +44,62 @@ export fs::path submit(const fs::path& root, const std::string& url, bool captur
     auto tmp = dir / (key + ".part");
     std::ofstream out(tmp, std::ios::binary);
     out << url;
-    if (capture && suggestion) out << '\n' << (safeName(*suggestion) ? *suggestion : "");
-    if (capture && suggestion && size) out << '\n' << size;
+    if (suggestion) out << '\n' << (safeName(*suggestion) ? *suggestion : "");
+    if (suggestion && size) out << '\n' << size;
     out.close();
     if (!out) throw std::runtime_error("Failed to queue link");
-    auto file = dir / (key + (capture ? ".capture" : ".url"));
+    auto file = dir / (key + suffix);
     fs::rename(tmp, file);
     return file;
+}
+
+export fs::path submit(const fs::path& root, const std::string& url, bool capture = false,
+                       std::optional<std::string> suggestion = {}, std::uint64_t size = 0) {
+    if (!valid(url)) throw std::invalid_argument("Expected an HTTP(S) link");
+    return enqueue(root, url, capture ? ".capture" : ".url", capture ? suggestion : std::nullopt, size);
+}
+
+// OS activations stay separate from HTTP-only browser, MCP and command-line submissions.
+bool associated(const std::string& value) {
+    if (value.empty() || value.size() > maxUrl ||
+        std::ranges::any_of(value, [](unsigned char c) { return c < 32 || c == 127; })) return false;
+    if (value.starts_with("magnet:?")) return value.size() > 8;
+    if (value.starts_with("ed2k:")) return value.starts_with("ed2k://|file|") && value.size() > 13;
+    if (!isTorrent(value) || value.starts_with("//") || value.starts_with("\\\\")) return false;
+    auto file = fs::path(std::u8string(value.begin(), value.end()));
+    return file.is_absolute();
+}
+
+export void submitOpen(const fs::path& root, std::string value) {
+    if (value.starts_with("file:///")) {
+        std::string path;
+        for (std::size_t i = 7; i < value.size(); ++i) {
+            if (value[i] != '%') { path += value[i]; continue; }
+            unsigned byte{};
+            if (i + 2 >= value.size()) throw std::invalid_argument("Incomplete file URI");
+            auto start = value.data() + i + 1;
+            auto result = std::from_chars(start, start + 2, byte, 16);
+            if (result.ec != std::errc{} || result.ptr != start + 2) throw std::invalid_argument("Invalid file URI");
+            path += static_cast<char>(byte);
+            i += 2;
+        }
+#ifdef _WIN32
+        if (path.size() >= 3 && path[2] == ':') path.erase(0, 1);
+#endif
+        value = std::move(path);
+    } else if (value.starts_with("ed2k://")) {
+        for (std::size_t i = 7; i + 2 < value.size(); ++i)
+            if (value.compare(i, 3, "%7C") == 0 || value.compare(i, 3, "%7c") == 0)
+                value.replace(i, 3, "|");
+    }
+    if (!associated(value)) throw std::invalid_argument("Expected a local torrent, magnet or ED2K file link");
+    if (isTorrent(value)) {
+        auto path = fs::path(std::u8string(value.begin(), value.end()));
+        if (!fs::is_regular_file(path)) throw std::invalid_argument("Torrent file not found");
+        auto normalized = path.make_preferred().u8string();
+        value.assign(normalized.begin(), normalized.end());
+    }
+    enqueue(root, value, ".open");
 }
 
 export struct Link {
@@ -96,7 +145,8 @@ export std::optional<Link> next(const fs::path& root, bool capture) {
     std::optional<Link> first;
     for (const auto& e : fs::directory_iterator(dir)) {
         auto ext = e.path().extension();
-        if (ext != (capture ? ".capture" : ".url") || !fs::is_regular_file(e.symlink_status())) continue;
+        if (capture ? ext != ".capture" : (ext != ".url" && ext != ".open")) continue;
+        if (!fs::is_regular_file(e.symlink_status())) continue;
         std::error_code ec;
         if (e.file_size(ec) > maxUrl + 262 || ec) continue;
         if (ext == ".capture" && !Link{e.path(), {}}.live()) {
@@ -118,7 +168,8 @@ export std::optional<Link> next(const fs::path& root, bool capture) {
             }
             if (!safeName(*suggestion)) suggestion->clear();
         }
-        if (valid(url)) first = Link{e.path(), std::move(url), std::move(suggestion), size};
+        if (ext == ".open" ? associated(url) : valid(url))
+            first = Link{e.path(), std::move(url), std::move(suggestion), size};
     }
     return first;
 }

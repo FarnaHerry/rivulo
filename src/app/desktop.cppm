@@ -174,7 +174,7 @@ bool open(const fs::path& file, const wchar_t* args = nullptr) {
                                                         nullptr, SW_SHOWNORMAL)) > 32;
 }
 #else
-bool start(std::vector<std::string> args) {
+bool start(std::vector<std::string> args, bool wait = false) {
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
@@ -185,6 +185,11 @@ bool start(std::vector<std::string> args) {
     auto env = environ;
 #endif
     if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), env)) return false;
+    if (wait) {
+        int status;
+        while (waitpid(pid, &status, 0) == -1) if (errno != EINTR) return false;
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
     std::thread([pid] {
         while (waitpid(pid, nullptr, 0) == -1 && errno == EINTR) {}
     }).detach();
@@ -264,6 +269,93 @@ export bool showDownload(const fs::path& path, bool reveal, bool known) {
     return start({"xdg-open", target.string()});
 #endif
 }
+
+// Register only when the user asks. Windows owns the actual default choice.
+#ifdef _WIN32
+export constexpr bool systemPicker = true;
+export bool associate(const fs::path& program, std::size_t) {
+    auto put = [](const std::wstring& key, const wchar_t* name, const std::wstring& data) {
+        return RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), name, REG_SZ, data.c_str(),
+            static_cast<DWORD>((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+    };
+    const std::wstring caps = L"Software\\Rivulo\\Capabilities";
+    const auto icon = L"\"" + program.wstring() + L"\",0";
+    const auto command = L"\"" + program.wstring() + L"\" --open \"%1\"";
+    auto handler = [&](const wchar_t* name, const wchar_t* progId, bool protocol) {
+        const auto key = std::wstring(L"Software\\Classes\\") + progId;
+        return put(key, nullptr, std::wstring(L"Rivulo ") + name) &&
+            (!protocol || put(key, L"URL Protocol", L"")) &&
+            put(key + L"\\DefaultIcon", nullptr, icon) &&
+            put(key + L"\\shell\\open\\command", nullptr, command) &&
+            put(caps + (protocol ? L"\\URLAssociations" : L"\\FileAssociations"), name, progId);
+    };
+    if (!put(caps, L"ApplicationName", L"Rivulo") ||
+        !put(caps, L"ApplicationIcon", icon) ||
+        !put(caps, L"ApplicationDescription", L"Rivulo · BitTorrent, magnet, ED2K") ||
+        !handler(L".torrent", L"Rivulo.Torrent", false) ||
+        !handler(L"magnet", L"Rivulo.Magnet", true) ||
+        !handler(L"ed2k", L"Rivulo.ED2K", true) ||
+        !put(L"Software\\Classes\\.torrent\\OpenWithProgids", L"Rivulo.Torrent", L"") ||
+        !put(L"Software\\RegisteredApplications", L"Rivulo", caps)) return false;
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    return open(L"ms-settings:defaultapps?registeredAppUser=Rivulo") || open(L"ms-settings:defaultapps");
+}
+#else
+export constexpr bool systemPicker = false;
+export bool associate(const fs::path& program, std::size_t index) try {
+    if (index >= 3) return false;
+#ifdef __APPLE__
+    const auto bundle = program.parent_path().parent_path().parent_path();
+    if (bundle.extension() != ".app") return false;
+    auto get = reinterpret_cast<id(*)(id, SEL)>(objc_msgSend);
+    auto make = reinterpret_cast<id(*)(id, SEL, id)>(objc_msgSend);
+    auto string = [](const char* value) {
+        return reinterpret_cast<id(*)(Class, SEL, const char*)>(objc_msgSend)(
+            objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), value);
+    };
+    auto pool = get(reinterpret_cast<id>(objc_getClass("NSAutoreleasePool")), sel_registerName("new"));
+    auto workspace = get(reinterpret_cast<id>(objc_getClass("NSWorkspace")), sel_registerName("sharedWorkspace"));
+    auto url = make(reinterpret_cast<id>(objc_getClass("NSURL")), sel_registerName("fileURLWithPath:"), string(bundle.c_str()));
+    auto target = index == 0 ? make(reinterpret_cast<id>(objc_getClass("UTType")),
+        sel_registerName("typeWithFilenameExtension:"), string("torrent")) : string(index == 1 ? "magnet" : "ed2k");
+    auto method = sel_registerName(index == 0 ? "setDefaultApplicationAtURL:toOpenContentType:completionHandler:"
+                                             : "setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:");
+    bool available = url && target && class_respondsToSelector(object_getClass(workspace), method);
+    if (available) reinterpret_cast<void(*)(id, SEL, id, id, id)>(objc_msgSend)(workspace, method, url, target, nullptr);
+    reinterpret_cast<void(*)(id, SEL)>(objc_msgSend)(pool, sel_registerName("drain"));
+    return available;
+#else
+    constexpr std::array types{"application/x-bittorrent", "x-scheme-handler/magnet", "x-scheme-handler/ed2k"};
+    std::string entry = "rivulo.desktop";
+    if (program != "/opt/rivulo/rivulo") {
+        // Portable builds need a launcher pointing outside the temporary AppImage mount.
+        const char* image = std::getenv("APPIMAGE");
+        auto executable = image && *image ? fs::path(image) : program;
+        const char* home = std::getenv("HOME");
+        const char* data = std::getenv("XDG_DATA_HOME");
+        if ((!data || !*data) && (!home || !*home)) return false;
+        auto base = data && *data ? fs::path(data) : fs::path(home) / ".local/share";
+        if (!base.is_absolute() || !executable.is_absolute() || !fs::is_regular_file(executable) ||
+            executable.string().find_first_of("\r\n\"\\$") != std::string::npos ||
+            executable.string().contains(char(96))) return false;
+        auto dir = base / "applications";
+        fs::create_directories(dir);
+        entry = "rivulo-portable.desktop";
+        auto temp = dir / (entry + "." + std::to_string(getpid()));
+        std::ofstream out(temp);
+        out << "[Desktop Entry]\nType=Application\nName=Rivulo\nNoDisplay=true\nExec=\"";
+        for (char c : executable.string()) { if (c == '%') out << '%'; out << c; }
+        out << "\" %u\nMimeType=";
+        for (auto type : types) out << type << ';';
+        out << '\n';
+        out.close();
+        if (!out) return false;
+        fs::rename(temp, dir / entry);
+    }
+    return start({"xdg-mime", "default", entry, types[index]}, true);
+#endif
+} catch (const std::exception&) { return false; }
+#endif
 
 export constexpr std::array projects{"FarnaHerry/rivulo", "AnInsomniacy/aria2-next",
                                      "mcpp-community/mcpp", "FarnaHerry/HuxerUI"};
