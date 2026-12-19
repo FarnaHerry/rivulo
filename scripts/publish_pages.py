@@ -33,11 +33,12 @@ def fingerprint(key):
 
 def assets(version):
     prefix = f"Rivulo-{version}-"
+    deb_arch = "amd64" if version in ("0.1.0", "0.1.1") else "x86_64"
     return {
         "Windows 安装版": prefix + "windows-x86_64-Setup.exe",
         "Windows 便携版": prefix + "windows-x86_64.zip",
         "macOS · Apple Silicon": prefix + "macos-arm64.zip",
-        "Ubuntu / Debian": f"rivulo_{version}_amd64.deb",
+        "Ubuntu / Debian": f"rivulo_{version}_{deb_arch}.deb",
         "Fedora / RPM": f"rivulo-{version}-1.x86_64.rpm",
         "Linux AppImage": prefix + "linux-x86_64.AppImage",
         "Linux 压缩包": prefix + "linux-x86_64.tar.gz",
@@ -86,6 +87,7 @@ def sign(path, key, output, clear=False):
 
 
 def apt_repo(deb, root, key, version):
+    # APT and dpkg require Debian architecture names regardless of the download filename.
     if run("dpkg-deb", "-f", deb, "Package") != "rivulo" or run("dpkg-deb", "-f", deb, "Version") != version or \
             run("dpkg-deb", "-f", deb, "Architecture") != "amd64":
         raise ValueError("DEB identity mismatch")
@@ -170,7 +172,7 @@ if __name__ == "__main__":
         source = args.local or Path(tmp) / "latest"
         old = Path(tmp) / "legacy"
         if args.local:
-            package, = source.glob("rivulo_*_amd64.deb")
+            package, = source.glob("rivulo_*.deb")
             version = package.name.split("_")[1]
         else:
             version = download("latest", source)

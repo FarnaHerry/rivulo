@@ -1,5 +1,6 @@
 """Stage & test a release outside the checkout. Run on the matching OS in CI."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -86,6 +87,7 @@ def verify(binary, gui=False):
 def windows(tmp):
     folder = tmp / "Rivulo"
     stage(folder)
+    copy(ROOT / "packaging/windows/WiX.txt", folder / "licenses/WiX.txt")
     archive = DIST / (NAME + ".zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for file in folder.rglob("*"):
@@ -95,22 +97,47 @@ def windows(tmp):
         z.extractall(tmp / "zip")
     verify(tmp / "zip/Rivulo", True)
 
+    build = ROOT / "target/windows-setup"
+    run("cmake", "-S", ROOT / "packaging/windows", "-B", build, "-A", "x64", f"-DRIVULO_VERSION={VERSION}")
+    run("cmake", "--build", build, "--config", "Release", "--target", "rivulo_installer", "--parallel", "4")
+    plan = json.loads((build / "Release/installer.json").read_text("utf8"))
+    shell, wizard = build / "shell", tmp / "installer"
+    run("cmake", "--install", build, "--config", "Release", "--component", plan["installComponent"],
+        "--prefix", wizard)
+    for source in ["Bundle.wxs", "Package.wxs"]:
+        if f'Version="{VERSION}"' not in (shell / source).read_text("utf8"):
+            raise ValueError("Installer version does not match mcpp.toml")
+    # Follow the HuxerUI CLI's WiX pipeline, using exactly the verified portable payload.
+    run(plan["wix"], "build", shell / "Package.wxs", "-arch", "x64", "-bindpath", f"Application={folder}",
+        "-bindpath", f"Project={shell}", "-out", tmp / "rivulo.msi", cwd=tmp)
+    payloads = tmp / "payloads.wxs"
+    run("cmake", f"-DHUXERUI_WIX_PAYLOAD_DIRECTORY={wizard.as_posix()}",
+        f"-DHUXERUI_WIX_PAYLOAD_EXECUTABLE={plan['installer']}",
+        f"-DHUXERUI_WIX_PAYLOAD_OUTPUT={payloads.as_posix()}",
+        "-P", ROOT / ".deps/HuxerUI/cmake/HuxerUIGenerateWixPayloads.cmake")
     installer = DIST / (NAME + "-Setup.exe")
-    nsis = Path(os.environ["ProgramFiles(x86)"]) / "NSIS/makensis.exe"
-    lines = []
-    for file in sorted(folder.rglob("*"), reverse=True):
-        op = "RMDir" if file.is_dir() else "Delete"
-        lines.append(f'{op} "$INSTDIR\\{file.relative_to(folder)}"')
-    template = (ROOT / "packaging/windows.nsi").read_text()
-    script = (template.replace("@VERSION@", VERSION).replace("@SOURCE@", str(folder))
-              .replace("@ICON@", str(ROOT / "assets/rivulo.ico"))
-              .replace("@OUTPUT@", str(installer)).replace("@REMOVE@", "\n".join(lines)))
-    (tmp / "setup.nsi").write_text(script, encoding="utf-8-sig")
-    run(nsis if nsis.exists() else "makensis", "/V2", tmp / "setup.nsi")
-    # Seat integration is exercised only on a disposable GitHub runner.
+    run(plan["wix"], "build", shell / "Bundle.wxs", payloads, "-arch", "x64",
+        "-bindpath", f"Installer={wizard}", "-bindpath", f"Package={tmp}", "-bindpath", f"Project={shell}",
+        "-out", tmp / installer.name, cwd=tmp)
+    copy(tmp / installer.name, installer)
     if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
-        run(installer, "/S", f"/D={tmp / 'installed'}", timeout=90)
-        verify(tmp / "installed")
+        installed = Path(os.environ["ProgramFiles"]) / "Rivulo"
+        if installed.exists():
+            raise RuntimeError("Expected a clean runner")
+        for action in ("install", "uninstall"):
+            log = tmp / (action + ".log")
+            try:
+                run(installer, "-" + action, "-quiet", "-norestart", "-log", log, timeout=150)
+            except subprocess.SubprocessError:
+                if log.exists():
+                    print(log.read_text("utf8", errors="replace")[-3000:])
+                raise
+            if action == "install":
+                verify(installed, True)
+                for file in folder.rglob("*"):
+                    if file.is_file():
+                        assert digest(file) == digest(installed / file.relative_to(folder))
+        assert not (installed / PROGRAM).exists()
 
 
 def macos(tmp):
@@ -179,7 +206,7 @@ def linux(tmp):
     run("bash", "-euo", "pipefail", "-c", 'rpm2cpio "$1" | cpio -idm', "extract", rpm, cwd=extract)
     verify(extract / "opt/rivulo")
 
-    deb = DIST / f"rivulo_{VERSION}_amd64.deb"
+    deb = DIST / f"rivulo_{VERSION}_x86_64.deb"
     (tree / "DEBIAN").mkdir()
     (tree / "DEBIAN/control").write_text(
         (ROOT / "packaging/control").read_text().replace("@VERSION@", VERSION))
@@ -213,9 +240,29 @@ def linux(tmp):
         env=dict(os.environ, RIVULO_STATE_DIR=str(tmp / "state")), timeout=45)
 
 
+def extensions():
+    source = ROOT / "extension"
+    for kind, manifest in [("browser", "manifest.json"), ("firefox", "manifest.firefox.json")]:
+        if json.loads((source / manifest).read_text("utf8"))["version"] != VERSION:
+            raise ValueError(f"{manifest} version must match mcpp.toml")
+        archive = DIST / f"Rivulo-{VERSION}-{kind}-extension.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(source / manifest, "manifest.json")
+            for file in sorted(source.rglob("*")):
+                if file.is_file() and not file.name.startswith("manifest.") and file.suffix in {
+                        ".js", ".css", ".html", ".png", ".json"}:
+                    z.write(file, file.relative_to(source))
+        with zipfile.ZipFile(archive) as z:
+            assert z.testzip() is None
+            assert z.read("manifest.json") == (source / manifest).read_bytes()
+            assert {"popup.html", "popup.js", "popup.css", "background.js"} <= set(z.namelist())
+
+
 if __name__ == "__main__":
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rivulo-") as work:
         (windows if WINDOWS else macos if MAC else linux)(Path(work).resolve())
+    if sys.platform == "linux":
+        extensions()
     for artifact in DIST.iterdir():
         print(digest(artifact), artifact.name)

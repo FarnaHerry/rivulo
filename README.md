@@ -12,9 +12,11 @@ Rivulo 是使用 C++23 和 HuxerUI 构建的开源桌面下载器。支持 HTTP(
 
 | 系统 | 发行格式与使用方式 |
 | --- | --- |
-| Windows x86_64 | 运行 Setup.exe 安装到当前用户目录，或完整解压 ZIP 后启动 rivulo.exe |
+| Windows x86_64 | 运行 Setup.exe 打开 HuxerUI 安装向导，默认安装到 Program Files，需要管理员权限。也可完整解压 ZIP 后启动 rivulo.exe |
 | macOS Apple Silicon | 解压 ZIP 后将 Rivulo.app 移入「应用程序」 |
 | Linux x86_64 | 使用本地包管理器安装 DEB 或 RPM，或解压 tar.gz 后运行 Rivulo/rivulo，也可给 AppImage 添加执行权限后运行 |
+
+从 Windows 0.1.0 或 0.1.1 安装版升级到 0.1.2 时，先退出并卸载旧版，再运行新向导。旧版 NSIS 与新安装器的安装目录和卸载记录独立。保留 `%LOCALAPPDATA%\Rivulo` 状态目录及下载文件，重新为浏览器执行「快速安装」以更新程序路径。
 
 Linux 以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。压缩包与 AppImage 也需要系统的 GTK 4、libepoxy、libsoup 3 和桌面字体。缺少 FUSE 时可用 `--appimage-extract-and-run`。Windows 未进行发布者签名，macOS 使用临时签名且未公证，系统可能提示或拦截。
 
@@ -56,7 +58,7 @@ curl -fsSL https://farnaherry.github.io/rivulo/setup-repo.sh | sudo bash
 - Firefox 121 或更高版本在[临时加载页面](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)所述的 `about:debugging → 此 Firefox` 中选择「临时载入附加组件」，粘贴已复制的 `extension-firefox/manifest.json` 完整路径。当前扩展未签名，重启 Firefox 后需要重新加载。Firefox 与 Chromium 的扩展目录和本地宿主授权分开保存。
 - Chromium 系浏览器也可手动加载源码中的 `extension/` 文件夹，复制扩展 ID，再运行 `python scripts/register_host.py <Rivulo可执行文件路径> <扩展ID> --browser chrome` 注册当前用户的本地宿主，另支持 `edge` 和 `chromium`。安装应用不会自动注册。
 
-#### 浏览器下载接管（开发版）
+#### 浏览器下载接管（0.1.2 起）
 
 1. 升级桌面端后重新执行「快速安装」。已经加载同一目录的用户，请在浏览器扩展管理页重新加载扩展，确认新增的下载权限。v0.1.1 桌面端仅支持手动发送链接。
 2. 打开 Rivulo，点击浏览器工具栏的 Rivulo 图标。面板可检测桌面端连接、开关「接管浏览器下载」，也可粘贴链接手动发送。Linux 原生 Chrome 默认在 `~/.config/google-chrome/NativeMessagingHosts/` 查找宿主。自定义用户数据目录或容器化浏览器可能无法访问宿主，请先看面板检测结果。
@@ -74,7 +76,7 @@ mcpp build
 mcpp run
 ```
 
-准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 WiX 打包插件，避开上游失效的 curl 下载地址。Windows 安装程序使用 NSIS。
+准备脚本在 `.deps/HuxerUI` 获取固定提交，复用可用的相邻仓库对象。仅在此私有副本关闭 mcpp 的通用 WiX 插件。Windows 图形安装向导由 HuxerUI 的 CMake 打包功能单独构建。
 
 脚本按 [校验清单](engines/checksums.sha256) 获取本机版本并校验 SHA-256。初次安装后可离线启动引擎。以下命令可单独验证控制台下载。
 
@@ -98,6 +100,8 @@ mcpp run -- download https://github.com/AnInsomniacy/aria2-next/releases/downloa
 维护者可用 `python scripts/fetch_engine.py --update` 获取最新正式版并更新校验清单。更新后检查清单差异、运行引擎版本命令和集成测试。普通构建不会自动升级引擎。
 
 ## 打包
+
+Windows 请准备带 C++ 桌面开发组件的 Visual Studio 2022 或更新版本、CMake 3.24+ 和 .NET 6 或更新的运行时。打包脚本从固定版本的 HuxerUI 生成多语言安装界面，由框架校验并恢复 WiX v5 依赖。安装器与便携 ZIP 使用同一份程序、引擎、扩展与许可文件。Linux 打包时同时生成两种浏览器扩展 ZIP。x86 平台的 64 位下载文件统一标为 `x86_64`，Apple Silicon 仍标为 `arm64`。
 
 [发布工作流](.github/workflows/pages.yml) 在正式版发布后或手动触发时读取最新稳定版，核对 Release 文件、构建下载页并签名。发布前将全部安装包、扩展、引擎源码和 SHA256SUMS 上传至草稿。签名密钥使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[公钥](packaging/rivulo.asc)。若由不会触发 release 事件的自动化发布，需在 main 上手动运行该工作流。
 

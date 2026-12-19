@@ -35,8 +35,8 @@ def main():
         if anchor not in config:
             raise RuntimeError("HuxerUI Windows build configuration changed")
         framework.write_text(config.replace(anchor, anchor + " " + icon + ","), encoding="utf8", newline="\n")
-    # Rivulo uses NSIS. Omit the unrelated WiX packer, which otherwise
-    # provisions an unavailable curl-for-win archive even on a regular build.
+    # Use the framework's CMake installer UI, not mcpp's generic bootstrapper.
+    # The latter also provisions curl-for-win during ordinary app builds.
     rules = DEST / "buildtools/mcpp/huxerui-build-rules"
     manifest = rules / "mcpp.toml"
     source = rules / "src/rules.cppm"

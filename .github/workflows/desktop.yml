@@ -82,12 +82,6 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
           node "$NODE_PATH/playwright-core/cli.js" install chromium --no-shell
           dbus-run-session -- xvfb-run -a node tests/browser_smoke.cjs target/*/*/bin/rivulo
-      - name: Ensure NSIS is available
-        if: runner.os == 'Windows'
-        run: |
-          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
-            choco install nsis --yes --no-progress
-          }
       - name: Verify desktop bundles
         if: runner.os != 'Linux'
         run: python scripts/package.py
@@ -98,7 +92,7 @@ jobs:
           python tests/engine_smoke.py "$RUNNER_TEMP/rivulo-test/Rivulo.app/Contents/MacOS/rivulo"
       - uses: actions/upload-artifact@v4
         with:
-          name: rivulo-${{ runner.os }}-${{ runner.arch }}
+          name: rivulo-${{ runner.os }}-${{ runner.arch == 'X64' && 'x86_64' || 'arm64' }}
           path: target/dist/*
           if-no-files-found: error
           compression-level: 0
