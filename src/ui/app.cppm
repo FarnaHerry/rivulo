@@ -1144,7 +1144,7 @@ View AboutSettings(ModelPtr model) {
   const bool dark = UseTheme().brightness == ThemeBrightness::Dark;
   const auto images = std::array{icon, ::app::images::aria2,
       dark ? ::app::images::github_white : ::app::images::github,
-      dark ? ::app::images::hui_dark : ::app::images::hui};
+      ::app::images::hui};
   auto project = [=](std::string name, std::size_t index) {
     auto url = std::string("github.com/") + desktop::projects.at(index);
     return Row {
