@@ -279,21 +279,29 @@ def linux(tmp):
 def extensions(folder=DIST, store=False):
     source = ROOT / "extension"
     for kind, manifest in [("browser", "manifest.json"), ("firefox", "manifest.firefox.json")]:
-        if json.loads((source / manifest).read_text("utf8"))["version"] != VERSION:
-            raise ValueError(f"{manifest} version must match mcpp.toml")
         data = (source / manifest).read_bytes()
+        doc = json.loads(data)
+        version = doc["version"]
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,3}", version):
+            raise ValueError(f"Invalid extension version in {manifest}")
         if store and kind == "browser":
             # The store signs the item. Its ID can differ from the unpacked build.
-            doc = json.loads(data)
             doc.pop("key", None)
             data = (json.dumps(doc, indent=2) + "\n").encode()
-        archive = folder / f"Rivulo-{VERSION}-{kind}-extension.zip"
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("manifest.json", data)
+        archive = folder / f"Rivulo-{version}-{kind}-extension.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            # Keep an unchanged extension byte-identical across desktop builds.
+            def write(name, content):
+                entry = zipfile.ZipInfo(name)
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                z.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED)
+
+            write("manifest.json", data)
             for file in sorted(source.rglob("*")):
                 if file.is_file() and not file.name.startswith("manifest.") and file.suffix in {
                         ".js", ".css", ".html", ".png", ".json"}:
-                    z.write(file, file.relative_to(source))
+                    write(file.relative_to(source).as_posix(), file.read_bytes())
         with zipfile.ZipFile(archive) as z:
             assert z.testzip() is None
             assert z.read("manifest.json") == data
@@ -301,12 +309,14 @@ def extensions(folder=DIST, store=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--store"]:
-        folder = ROOT / "target/store"
+    if sys.argv[1:] in (["--store"], ["--extensions"]):
+        store = sys.argv[1] == "--store"
+        folder = ROOT / "target" / ("store" if store else "extensions")
         folder.mkdir(parents=True, exist_ok=True)
-        extensions(folder, store=True)
-        for source in ["docs/extension-stores.md", "extension/icon128.png", "website/privacy.html"]:
-            shutil.copyfile(ROOT / source, folder / Path(source).name)
+        extensions(folder, store=store)
+        if store:
+            for source in ["docs/extension-stores.md", "extension/icon128.png", "website/privacy.html"]:
+                shutil.copyfile(ROOT / source, folder / Path(source).name)
         print(folder)
         sys.exit(0)
     DIST.mkdir(parents=True, exist_ok=True)

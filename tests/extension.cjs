@@ -65,7 +65,33 @@ function browser(chromium) {
   return {create,api,calls,ports,prefs,items};
 }
 
+async function checkCompatibility() {
+  const {api} = browser(true);
+  const fields = {};
+  const document = {
+    documentElement: {}, querySelectorAll: () => [],
+    getElementById(id) {
+      return fields[id] ??= {dataset:{}, querySelector(){return this;}, setAttribute(){}, replaceChildren(){}};
+    }
+  };
+  api.i18n.getUILanguage = () => "en";
+  api.storage.onChanged = event();
+  api.runtime.getManifest = () => ({version:"1.2.3"});
+  let reply = {protocol:1, running:true, version:"2.1.0"};
+  api.runtime.sendNativeMessage = async () => reply;
+  vm.runInNewContext(fs.readFileSync("extension/popup.js", "utf8"), {chrome:api, document});
+  await tick();
+  assert.equal(fields.connection.textContent, "ready");
+  reply.running = false;
+  await fields.check.onclick();
+  assert.equal(fields.connection.textContent, "offline");
+  reply = {protocol:2, running:true, version:"1.2.3"};
+  await fields.check.onclick();
+  assert.equal(fields.connection.textContent, "legacy");
+}
+
 async function main() {
+  await checkCompatibility();
   const {create,api,ports,calls,prefs,items}=browser(true);
   for (const p of [{incognito:true},{danger:"uncommon"},{mime:"text/html"},{paused:true},
                    {url:"blob:https://example.test/test"},{byExtensionId:"other"},{url:"https://x:y@test/"}])

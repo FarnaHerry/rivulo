@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from email.utils import formatdate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def fingerprint(key):
     return next(line.split(":")[9] for line in data.splitlines() if line.startswith("fpr:"))
 
 
-def assets(version):
+def desktop_assets(version):
     prefix = f"Rivulo-{version}-"
     deb_arch = "amd64" if version in ("0.1.0", "0.1.1") else "x86_64"
     return {
@@ -42,9 +43,26 @@ def assets(version):
         "Fedora / RPM": f"rivulo-{version}-1.x86_64.rpm",
         "Linux AppImage": prefix + "linux-x86_64.AppImage",
         "Linux 压缩包": prefix + "linux-x86_64.tar.gz",
-        "Chrome / Edge / Chromium": prefix + "browser-extension.zip",
-        "Firefox": prefix + "firefox-extension.zip",
     }
+
+
+def extension_assets(folder, checks):
+    # Pages can rebuild an older release while main already has newer manifests.
+    packages = {}
+    for kind, label in [("browser", "Chrome / Edge / Chromium"), ("firefox", "Firefox")]:
+        candidates = [name for name in checks if name.endswith(f"-{kind}-extension.zip")]
+        if len(candidates) != 1:
+            raise ValueError(f"Expected one {kind} extension archive")
+        name = candidates[0]
+        with zipfile.ZipFile(folder / name) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        version = manifest["version"]
+        firefox = "gecko" in manifest.get("browser_specific_settings", {})
+        if (not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,3}", version)
+                or name != f"Rivulo-{version}-{kind}-extension.zip" or firefox != (kind == "firefox")):
+            raise ValueError(f"Extension identity mismatch for {name}")
+        packages[f"{label} · v{version}"] = name
+    return packages
 
 
 def download(tag, dest, legacy=False):
@@ -66,7 +84,7 @@ def download(tag, dest, legacy=False):
 
 
 def verify(folder, version):
-    packages = assets(version)
+    packages = desktop_assets(version)
     checks = {}
     for line in (folder / "SHA256SUMS").read_text().splitlines():
         sha, name = line.split()
@@ -75,6 +93,7 @@ def verify(folder, version):
         checks[name] = sha
     if not set(packages.values()) <= checks.keys() or set(checks) != {p.name for p in folder.iterdir()} - {"SHA256SUMS"}:
         raise ValueError("Incomplete release")
+    packages.update(extension_assets(folder, checks))
     source, = [n for n in checks if re.fullmatch(r"aria2-next-[\d.]+-source\.tar\.gz", n)]
     packages["aria2-next 源码"] = source
     return packages
@@ -148,19 +167,25 @@ def build(site, folder, version, legacy):
     native = sorted(p for p in site.iterdir() if p.suffix in (".deb", ".rpm"))
     (site / "SHA256SUMS").write_text("".join(f"{digest(p)}  {p.name}\n" for p in native))
     sign(site / "SHA256SUMS", key, site / "SHA256SUMS.asc")
-    cards = []
+    render_site(site, public, files, version, key)
+
+
+def render_site(site, public, files, version, key):
+    cards, extensions = [], []
     for label, name in files.items():
         ext = "tar.gz" if name.endswith(".tar.gz") else name.rsplit(".", 1)[1]
         mb = (public / name).stat().st_size / 1048576
         size = f"{mb:.1f} MB" if mb >= 1 else f"{mb*1024:.0f} KB"
-        cards.append(f'<a class="file" href="downloads/v{version}/{name}" download>'
+        group = extensions if name.endswith("-extension.zip") else cards
+        group.append(f'<a class="file" href="downloads/v{version}/{name}" download>'
                      f'<span>{label}</span><small>{ext.upper()} · {size}</small></a>')
     for name in ["index.html", "privacy.html", "setup-repo.sh", "rivulo.repo"]:
-        text = (ROOT / "website" / name).read_text()
-        text = text.replace("@RPM_CONFIG@", (ROOT / "website/rivulo.repo").read_text().strip())
-        for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version, "@CARDS@": "\n".join(cards)}.items():
+        text = (ROOT / "website" / name).read_text("utf8")
+        text = text.replace("@RPM_CONFIG@", (ROOT / "website/rivulo.repo").read_text("utf8").strip())
+        for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version,
+                             "@CARDS@": "\n".join(cards), "@EXTENSIONS@": "\n".join(extensions)}.items():
             text = text.replace(token, value)
-        (site / name).write_text(text)
+        (site / name).write_text(text, encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":

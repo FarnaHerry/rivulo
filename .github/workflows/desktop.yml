@@ -75,6 +75,9 @@ jobs:
         env:
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
+      - name: Verify independent desktop and extension versions
+        if: runner.os == 'Linux'
+        run: python -B tests/extension_release.py
       - name: Exercise download capture in an isolated Chrome for Testing profile
         if: runner.os == 'Linux'
         run: |

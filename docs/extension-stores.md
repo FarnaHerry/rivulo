@@ -14,11 +14,17 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入 0.1.3 
 
 ## 安装包和发布顺序
 
+桌面端使用 `mcpp.toml` 的版本。Chrome、Edge 和 Chromium 共用 `extension/manifest.json` 的版本，Firefox 使用 `extension/manifest.firefox.json` 的版本。只改桌面端时保留两份清单，不重复提交商店。共享脚本、翻译或图标有改动时更新受影响的两份清单，仅单个平台有改动时只更新该平台清单。
+
+桌面安装包继续附带兼容的离线扩展。扩展 ZIP 的文件名使用各自清单的版本。桌面 CI 生成商店草稿供测试，不会自动上传到商店。连接检查用 `ping` 返回的 `protocol` 判断兼容性，仅在通信不再向后兼容时调整协议版本。
+
+只打包离线扩展时运行 `python scripts/package.py --extensions`，输出在 `target/extensions/`。离线打包和商店打包均无需先构建桌面端。下载页展示最新桌面正式版随附的离线扩展，按包内清单校验各自版本。
+
 1. 在根目录运行 `python scripts/package.py --store`。输出在 `target/store/`。只上传对应的内层扩展 ZIP。browser 包供 Chrome 和 Edge 共用，已移除开发用 key。firefox 包仅供 AMO。完整源文件位于 extension/，无压缩混淆、构建依赖或远程脚本。不要上传桌面安装程序或整套材料。
 2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。审核期间保持 storesLive 为 false。编译桌面端，在侧栏「浏览器扩展」中为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
-3. 公开提供与本次改动匹配的桌面版本、源代码和隐私说明。原始 v0.1.2 不包含全部功能。建议给审核员提供直接可下载的测试版，确保各平台安装后能注册对应 ID。确认隐私网址可访问。版本若有更新，重新生成 ZIP 和测试材料。
+3. 公开提供与本次改动匹配的桌面版本、源代码和隐私说明。原始 v0.1.2 不包含全部功能。建议给审核员提供直接可下载的测试版，确保各平台安装后能注册对应 ID。确认隐私网址可访问。扩展版本更新后重新生成 ZIP 和测试材料。
 4. 使用下方资料完成各平台信息、权限、网站、支持、隐私和测试说明。对照真实行为复核所有声明再提交。浏览器商店包和离线包避免同时启用。仅在商店批准并验证公开链接后填写 firefoxSlug，并按 Chrome、Edge、Chromium、Firefox 顺序启用 storesLive 中相应的开关。Chromium 复用 Chrome 条目。再次验证更新和离线安装。
-5. 提交前执行 `node tests/extension.cjs`、`npx --yes addons-linter@10.18.0 target/store/Rivulo-0.1.4-firefox-extension.zip` 和桌面测试。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。
+5. 提交前执行 `node tests/extension.cjs`、`python -B tests/extension_release.py` 和桌面测试。将文件名中的 `<版本>` 换成 Firefox 扩展版本后执行 `npx --yes addons-linter@10.18.0 target/store/Rivulo-<版本>-firefox-extension.zip`。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。
 
 ## 商店内容
 

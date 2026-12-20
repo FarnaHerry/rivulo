@@ -36,6 +36,7 @@ code{font: .93rem/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
 .terminal code{flex:1 1 20rem;min-width:0}
 button{border:0;border-radius:.55rem;background:#9edcff;color:#062340;font:inherit;font-weight:600;padding:.45rem .9rem;min-height:2.6rem;cursor:pointer}
 .meta{font-size:.92rem;gap:.6rem 1rem;margin-top:1rem}
+#extensions{margin-top:2rem}
 summary{cursor:pointer;color:var(--brand);padding:.55rem 0}
 footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 </style>
@@ -44,10 +45,10 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 <header><div class="brand"><img src="rivulo.png" width="44" height="44" alt="">Rivulo</div>
 <a href="https://github.com/FarnaHerry/rivulo">GitHub ↗</a></header>
 <main>
-<section class="hero"><span class="tag">稳定版 · v@VERSION@</span>
+<section class="hero"><span class="tag">桌面稳定版 · v@VERSION@</span>
 <h1>下载 Rivulo</h1>
 <p>开源桌面下载器，内置 aria2-next。支持断点续传、批量管理和浏览器发送链接。</p>
-<a href="#linux">通过 Linux 软件源安装 ↓</a></section>
+<nav class="meta"><a href="#extensions">浏览器扩展 ↓</a><a href="#linux">通过 Linux 软件源安装 ↓</a></nav></section>
 <section aria-label="直接下载">
 <div class="grid">
 @CARDS@
@@ -56,6 +57,13 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 <a href="downloads/v@VERSION@/SHA256SUMS">SHA256SUMS</a>
 <a href="downloads/v@VERSION@/SHA256SUMS.asc">校验文件签名</a>
 <a href="https://github.com/FarnaHerry/rivulo/releases/tag/v@VERSION@">发行说明 ↗</a></div>
+</section>
+<section id="extensions">
+<h2>浏览器扩展</h2>
+<p>桌面端已附带扩展，可在「浏览器扩展」中快速安装。扩展独立更新，连接正常时无需随桌面端升级。</p>
+<div class="grid">
+@EXTENSIONS@
+</div>
 </section>
 <section class="linux" id="linux">
 <h2>跟随系统更新</h2>
