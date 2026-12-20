@@ -1,50 +1,48 @@
 ---
 name: rivulo-test
-description: 修改 Rivulo 的 mcpp 配置、工具链、依赖、测试或验证任何仓库改动时使用。
+description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包、正式发行和 Pages 软件源时使用。
 ---
 
 # 构建与测试
 
-从仓库根运行 [最低验证命令](../../AGENTS.md#最低验证命令)。先检查 [mcpp.toml](../../mcpp.toml) 和 `mcpp --version`，避免依赖机器上碰巧可用的编译器。
+## 基础检查
 
-## 判断结果
+- 从仓库根核对 [mcpp.toml](../../mcpp.toml) 和 `mcpp --version`，执行[最低验证命令](../../AGENTS.md#最低验证命令)。用 `git status --short` 检查未跟踪文件，`git diff --check` 不覆盖它们。
+- 新依赖在 README 写明来源和相对路径，用干净检出验证。构建不得依赖相邻仓库、本机绝对路径或旧的 `target/`、`.mcpp/` 缓存。
+- 涉及测试时执行 `mcpp test`。以下 Python 和 Node 测试需单独运行。使用隔离目录和可控测试源，不改个人下载目录、默认应用、注册表或浏览器配置。报告失败和跳过的用例。
 
-1. 首次构建前执行 `python scripts/setup_hui.py`，`mcpp build` 构建 `rivulo` 和 HUI 资源。首次构建可能需要获取工具链。
-2. `mcpp run` 应打开 Rivulo 窗口，检查首帧并关闭窗口，退出码应为 0。自动化验证时同时设置临时的 `RIVULO_STATE_DIR` 和 `RIVULO_UI_SMOKE=1`，窗口挂载约 1.8 秒后自行退出。
-3. 涉及测试时执行 `mcpp test`。出现 `no tests found in tests/` 表示没有发现用例，即使退出码为 0 也不能报告测试通过。
-4. 用 `git status --short` 核对新增文件。`git diff --check` 不覆盖未跟踪文件，暂存后再检查索引。
+## 核心与存储回归
 
-## 依赖改动
+运行 `python tests/engine_smoke.py`。仅有一个构建时可自动定位程序。多个构建或只跑单项时，首个参数传可执行文件路径，例如 `python tests/engine_smoke.py <程序路径> EngineTest.test_inbox`。
 
-- 构建应能在没有相邻仓库的环境中完成。不要把本机绝对路径或 `target/`、`.mcpp/` 里的文件写入项目配置。
-- 首次启用本地依赖时，在 README 写明获取来源和相对路径，并从干净检出验证。构建成功后仍需单独验证受影响的界面或引擎行为。
+| 改动范围 | 重点用例与检查 |
+| --- | --- |
+| 队列与引擎 | `test_background_queue`、`test_restart_and_history`、`test_batch_controls`、`test_engine_monitor`。检查暂停恢复、活动任务保护和引擎重启 |
+| 删除与保留 | `test_remove_keeps_file` 和 `test_forget_*`。覆盖仅移除记录、文件被替换、同目录无关文件和验证失败 |
+| 配置迁移 | `test_desktop_preferences_upgrade`、`test_desktop_settings`。覆盖首次写入、旧偏好、损坏备份与未知版本保护 |
+| 协议与任务选项 | `test_options_and_mirror`、`test_private_torrent`。用私有种子和本地 Web Seed，ED2K 选项测试不依赖公网节点 |
+| 外部请求 | `test_system_open` 验证本地种子、文件 URI、磁力与 ED2K。`test_inbox` 验证 CLI、MCP、扩展来源和收件箱记录 |
+
+升级引擎时才运行 `python scripts/fetch_engine.py --update`，对照上游发布物核对 `engines/checksums.sha256`。用 `mcpp run -- engine` 检查版本和正常退出。若 Windows 上只显示启动路径，按 [package.py](../../scripts/package.py) 的 `verify` 直接捕获可执行文件的 `engine` 输出，核对实际版本。
 
 ## 桌面回归
 
-- 分别在独立构建目录运行 Debug 和 Release。每次用临时状态目录启动两个桌面进程，检查 Debug 的第二个数据库和 Release 的窗口唤回。验证轻量模式时用本地测试源，关闭到托盘后再启动 Release，核对进度与最终文件。
-- Windows 分开检查任务栏最小化、关闭到托盘、轻量模式恢复及禁用托盘后退出。Linux 打包在 Xvfb 中使用 xprop 检查窗口标识和图标。
-- 修改引擎管理时用 test_engine_monitor 验证空闲查看、启动、活动时保护、暂停后重启和断点续传。用 RIVULO_UI_SMOKE=monitor 检查监控页挂载。
-- 修改协议设置时用本地私有种子和 Web Seed 验证 BT 任务选项持久化，ED2K 配置测试不依赖公网节点。
-- 用 test_system_open 验证本地种子、文件 URI、磁力和 ED2K 待确认记录及无效输入。测试使用隔离状态目录，不更改个人默认应用。验证各类型独立显示、系统返回刷新和查询失败提示。
-- 浏览器测试使用原生消息的模拟输入，不改本机注册表或浏览器配置。本地运行 `node tests/extension.cjs`，覆盖连续点击、跳过、网站规则和 Firefox 退回。Firefox 暂停后可同时返回 interrupted 和 paused，测试可续传源及宿主缺失。打包时核对 Chromium 与 Firefox 清单及各图标文件。
-- Linux CI 的 tests/browser_smoke.cjs 在临时 HOME 和独立 Chrome for Testing 配置中使用本地 HTTP 服务及真实原生宿主，模拟桌面接收、关闭取消或显式退回。验证页面资源扫描去重、只发送选中链接，直链确认前零请求、零下载记录，兜底仅清理被扩展取消的记录。检测弹窗、暂停、取消、继续、关闭接管、网站排除、单次跳过和手动发送。
+- 检查首帧、缩放、最小窗口和关闭。自动启动约 1.8 秒后应以 0 退出。将 `RIVULO_UI_SMOKE` 设为 `settings` 或 `monitor` 可直接检查对应页面挂载。
+- 修改单例或托盘时分别验证 Debug 和 Release，每次对同一临时状态目录启动两次。Debug 应分开存储，Release 应唤回原窗口。轻量模式下验证后台传输、窗口恢复和最终文件。
+- Windows 分开测任务栏最小化、关闭收至托盘、禁用后退出。修改文件关联界面时，另测逐项状态、返回窗口后的刷新及查询失败。
+- Linux 无桌面时用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过窗口用例。打包时设置 `GDK_BACKEND=x11` 并安装 `xprop`，检查 `WM_CLASS` 与 `_NET_WM_ICON`。Wayland 需另测。
+- macOS 桌面用例需要应用包。解压发行 ZIP，传入 `Rivulo.app/Contents/MacOS/rivulo` 的路径。
 
-- 单独打包离线扩展用 `python scripts/package.py --extensions`，商店材料用 `python scripts/package.py --store`，按 docs/extension-stores.md 核对权限、签名 ID、隐私页和 ZIP 文件。用 test_inbox 分别验证离线版和商店版来源，并拒绝近似 ID。批准前不要宣称已上架。
+## 浏览器扩展
+
+- `node tests/extension.cjs` 验证协议兼容、过滤、重复点击、跳过、交接与 Firefox 退回。Firefox 暂停时可能同时出现 `interrupted` 和 `paused`，覆盖可续传和宿主缺失两种情况。
+- Linux CI 的 [browser_smoke.cjs](../../tests/browser_smoke.cjs) 使用独立 Chrome for Testing 配置和真实原生宿主，模拟桌面决定。核对嗅探、提前拦截、暂停兜底、取消清理及显式退回。
+- 按[扩展发布指南](../../docs/extension-stores.md#安装包和发布顺序)生成离线包或商店草稿。运行 `python -B tests/extension_release.py` 验证独立版本、ZIP 内容及下载页。CI 草稿不代表商店已上架。
 
 ## 发行验证
 
-- Windows 通过 packaging/windows/CMakeLists.txt 调用固定 HuxerUI 的 huxerui_add_windows_installer。保留项目 ID 和升级 GUID，验证安装、启动、卸载及安装内容与 ZIP 一致。不要启用 mcpp 的通用安装界面。
-- 桌面版本只同步 mcpp.toml、关于和 MCP。两份扩展清单各自维护版本，仅在对应扩展内容变化时递增。仅升级桌面端时不改扩展版本，不重复提交商店。协议保持兼容时不改 protocol。
-- Linux 构建同时产出扩展 ZIP。用各自清单的版本核对文件名和 Pages 展示，运行 `python -B tests/extension_release.py` 验证不同版本组合。新发行文件的 x86 架构统一写 x86_64，保留 dpkg 与 APT 的原生架构字段和历史文件名兼容。
-
-- 以 `.github/workflows/desktop.yml` 为准，在各目标系统构建和运行 `scripts/package.py`。从发布目录之外启动程序，检查引擎校验值、版本和窗口生命周期。Windows 静默安装测试仅在 GitHub 托管的临时运行器执行。
-- 发布时核对构建提交、资产清单和 SHA-256。引擎为独立程序，附对应上游源码和许可。Pages 的 DEB 和 RPM 应与 Release 逐字节一致。
-- Pages 使用 scripts/publish_pages.py 从正式版重建。单独验证 APT 的 InRelease、DNF 的 repomd.xml.asc 和签名 RPM 副本。用隔离的缓存和密钥环测试，禁止记录私钥或放入 Pages 产物。仓库可用 workflow_dispatch 从 main 重建。
-
-## 引擎集成验证
-
-1. 从仓库根运行 `python scripts/fetch_engine.py`，按 `engines/checksums.sha256` 校验。仅在升级时加 `--update`，核对清单与上游发布产物。
-2. `mcpp run -- engine` 应显示引擎版本并退出。确认本次子进程已退出，不要结束其他应用的同名进程。
-3. 构建后运行 `python tests/engine_smoke.py`。多个构建共存时显式传入目标可执行文件路径。这个 Python 测试套件独立于 `mcpp test`。
-4. 桌面配置用例通过 `RIVULO_UI_SMOKE=settings` 挂载设置页，验证 JSON 首次写入、BT 和 ED2K 默认值与范围、旧库迁移、损坏备份和新版本保护。Linux 没有 DISPLAY 时使用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过。
-5. macOS 通知组件需要应用包。解压 `scripts/package.py` 生成的 ZIP，将 `Rivulo.app/Contents/MacOS/rivulo` 路径传给测试脚本，裸二进制仅运行非桌面用例。
+- 打包及 Pages 脚本使用 Python 3.11+。桌面版本核对 [mcpp.toml](../../mcpp.toml)、关于页和 MCP。按 [Desktop 工作流](../../.github/workflows/desktop.yml) 在各目标系统构建并执行 `python scripts/package.py`。从发行目录外启动，检查引擎、扩展和窗口生命周期。
+- Windows 使用 [HuxerUI 安装向导](../../packaging/windows/CMakeLists.txt)，保留项目 ID 和升级 GUID。仅在 GitHub 托管的临时运行器静默安装、核对 ZIP 内容、启动和卸载。
+- Linux 同时生成两份扩展 ZIP。x86 发行文件名用 `x86_64`，保留 dpkg 和 APT 原生架构字段及历史文件名兼容。
+- 发布前核对构建提交、附件清单、SHA-256、引擎对应源码与许可。用 [publish_pages.py](../../scripts/publish_pages.py) 的 `verify` 校验发行目录，扩展版本以各自 ZIP 内的清单为准。
+- [Pages 工作流](../../.github/workflows/pages.yml) 从最新正式版重建，也可从 main 手动触发。公开下载的 DEB、RPM 与 Release 逐字节一致，DNF 软件源另用签名副本。用隔离缓存和密钥环验证 `InRelease`、`repomd.xml.asc`、RPM 与校验清单签名。私钥不得进入日志或站点。
