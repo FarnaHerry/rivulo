@@ -282,7 +282,7 @@ export int mcp(const fs::path& root) {
             if (method == "initialize") {
                 reply["result"] = Json::parse(R"({
                   "protocolVersion":"2025-06-18","capabilities":{"tools":{}},
-                  "serverInfo":{"name":"rivulo","version":"0.1.4"}})");
+                  "serverInfo":{"name":"rivulo","version":"0.1.5"}})");
             } else if (method == "ping") reply["result"] = Json::object();
             else if (method == "tools/list") {
                 reply["result"] = Json::parse(R"({"tools":[{"name":"propose_download",
