@@ -21,6 +21,8 @@ const server = http.createServer((req, res) => {
   if (req.url === "/") return res.end('<a href="/direct.zip">Direct</a><a href="/marked" download="named.zip">Marked</a>' +
     '<a href="/playlist.m3u8?example=private">Media</a><a href="/playlist.m3u8?example=private#copy">Duplicate</a>' +
     '<a href="blob:https://example.test/file.mp4">Blob</a><a href="/image.webp">Image</a>' +
+    '<a href="ftp://example.test/file.mp4">FTP</a><a href="sftp://example.test/file.mp4">SFTP</a>' +
+    '<a href="/oversize.mp4?' + "a".repeat(16384) + '">Oversize</a>' +
     '<a href="/sample.txt">Download</a><a href="/fast.txt">Tiny</a>');
   if (req.url.startsWith("/playlist") || req.url === "/image.webp") {
     ++directRequests;

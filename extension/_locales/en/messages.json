@@ -31,7 +31,7 @@
   "resumeFailed": { "message": "Could not start or resume the browser download. Check your downloads." },
   "cancelFailed": { "message": "Could not cancel the browser download. Check your downloads." },
   "cleanupFailed": { "message": "Could not clear the cancelled download entry." },
-  "invalid": { "message": "Enter an HTTP(S) URL without credentials." },
+  "invalid": { "message": "Use an HTTP(S) link without credentials, up to 16 KiB after encoding." },
   "saveFailed": { "message": "Could not save the setting." },
   "skip": { "message": "Use browser for next download" },
   "undoSkip": { "message": "Cancel one-time bypass" },

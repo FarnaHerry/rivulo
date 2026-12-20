@@ -28,12 +28,11 @@
       images: /\.(?:png|jpe?g|webp|gif|avif|svg|bmp|ico)$/i
     };
     function add(raw, hint) {
-      if (!raw || raw.length > 16384 || raw.startsWith("#")) return;
-      let url;
-      try { url = new URL(raw, document.baseURI); } catch { return; }
-      if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+      if (!raw || raw.startsWith("#")) return;
+      const url = rivuloDownloadUrl(raw, document.baseURI);
+      if (!url) return;
       url.hash = "";
-      if (found.has(url.href) || url.href.length > 16384) return;
+      if (found.has(url.href)) return;
       const type = Object.keys(types).find(key => types[key].test(url.pathname)) || hint;
       if (!type) return;
       found.set(url.href, {url: url.href, type});
@@ -63,7 +62,7 @@
         event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
     const a = event.composedPath().find(node => node instanceof HTMLAnchorElement);
     if (!a || !a.getAttribute("href") || a.hasAttribute("onclick") || a.hasAttribute("ping") ||
-        !/^https?:$/.test(a.protocol) || a.username || a.password ||
+        !validLink(a.href) || !validLink(location.href) ||
         excluded(location.hostname) || excluded(a.hostname)) return;
     if (a.hash && a.href.split("#")[0] === location.href.split("#")[0]) return;
     const file = /\.(?:zip|7z|rar|gz|bz2|xz|tar|tgz|zst|iso|exe|msi|msix|dmg|pkg|apk|deb|rpm|appimage)$/i;

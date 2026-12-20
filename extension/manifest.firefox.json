@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Rivulo",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "default_locale": "en",
   "description": "__MSG_description__",
   "icons": {
@@ -18,11 +18,12 @@
   ],
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*"],
-    "js": ["links.js"],
+    "js": ["download-url.js", "links.js"],
     "run_at": "document_start"
   }],
   "background": {
     "scripts": [
+      "download-url.js",
       "background.js"
     ]
   },

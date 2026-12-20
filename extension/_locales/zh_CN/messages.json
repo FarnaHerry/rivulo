@@ -31,7 +31,7 @@
   "resumeFailed": { "message": "浏览器未能开始或继续下载，请检查下载列表。" },
   "cancelFailed": { "message": "未能取消浏览器中的原下载，请检查下载列表。" },
   "cleanupFailed": { "message": "未能清理已取消的浏览器下载记录。" },
-  "invalid": { "message": "请输入不含用户名和密码的 HTTP(S) 链接。" },
+  "invalid": { "message": "仅支持不含用户名和密码的 HTTP(S) 链接，编码后不能超过 16 KiB。" },
   "saveFailed": { "message": "无法保存设置。" },
   "skip": { "message": "下次下载使用浏览器" },
   "undoSkip": { "message": "撤销下次跳过" },

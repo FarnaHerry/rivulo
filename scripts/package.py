@@ -329,7 +329,7 @@ def extensions(folder=DIST, store=False):
         with zipfile.ZipFile(archive) as z:
             assert z.testzip() is None
             assert z.read("manifest.json") == data
-            assert {"popup.html", "popup.js", "popup.css", "background.js", "links.js"} <= set(z.namelist())
+            assert {"popup.html", "popup.js", "popup.css", "background.js", "download-url.js", "links.js"} <= set(z.namelist())
 
 
 if __name__ == "__main__":

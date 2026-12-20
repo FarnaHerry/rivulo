@@ -162,11 +162,12 @@ class EngineTest(unittest.TestCase):
         for variant in [manifest, firefox]:
             self.assertEqual(variant["action"]["default_popup"], "popup.html")
             self.assertEqual(set(variant["permissions"]), {"nativeMessaging", "contextMenus", "downloads", "storage"})
-            for name in ["popup.html", "popup.css", "popup.js", "background.js", "links.js"]:
+            self.assertEqual(variant["content_scripts"][0]["js"], ["download-url.js", "links.js"])
+            for name in ["popup.html", "popup.css", "popup.js", "background.js", "download-url.js", "links.js"]:
                 self.assertTrue((ROOT / "extension" / name).is_file())
                 self.assertIn('"' + name + '"', (ROOT / "src/app/desktop.cppm").read_text("utf8"))
         self.assertEqual(firefox["icons"], manifest["icons"])
-        self.assertEqual(firefox["background"]["scripts"], [manifest["background"]["service_worker"]])
+        self.assertEqual(firefox["background"]["scripts"], ["download-url.js", manifest["background"]["service_worker"]])
         addon_id = firefox["browser_specific_settings"]["gecko"]["id"]
         payload = json.dumps({"url": self.base + "/firefox"}).encode()
         # A matching scheme alone, copied suffixes, or the wrong host manifest

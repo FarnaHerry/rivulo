@@ -1,3 +1,5 @@
+// Firefox loads the shared script from its background.scripts list.
+if (typeof importScripts === "function") importScripts("download-url.js");
 const api = globalThis.browser ?? chrome;
 const host = "io.github.farnaherry.rivulo";
 const message = key => api.i18n.getMessage(key);
@@ -34,17 +36,8 @@ function eligible(item) {
   return choice;
 }
 
-function validLink(link) {
-  try {
-    const url = new URL(link);
-    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
-
 async function report(status) {
-  const error = ["error", "legacy", "resumeFailed", "cancelFailed", "cleanupFailed"].includes(status);
+  const error = ["error", "invalid", "legacy", "resumeFailed", "cancelFailed", "cleanupFailed"].includes(status);
   const text = error ? "!" : status === "waiting" ? "…" :
     ["queued", "accepted"].includes(status) ? "✓" : "";
   await Promise.all([
@@ -56,9 +49,13 @@ async function report(status) {
 }
 
 async function send(url) {
+  if (!validLink(url)) {
+    await report("invalid");
+    return "invalid";
+  }
   let status = "error";
   try {
-    if (validLink(url) && (await api.runtime.sendNativeMessage(host, {url, launch: true}))?.queued)
+    if ((await api.runtime.sendNativeMessage(host, {url, launch: true}))?.queued)
       status = "queued";
   } catch { /* No host or the browser blocked access. */ }
   await report(status);

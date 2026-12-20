@@ -142,9 +142,8 @@ field("manual").onsubmit = async event => {
   const input = field("url");
   field("send").disabled = true;
   try {
-    const url = new URL(input.value);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-      return result("invalid");
+    const url = rivuloDownloadUrl(input.value);
+    if (!url) return result("invalid");
     const status = await api.runtime.sendMessage({op: "send", url: url.href});
     result(status);
     if (status === "queued") input.value = "";

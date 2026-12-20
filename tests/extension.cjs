@@ -4,7 +4,12 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const {setImmediate: tick} = require("node:timers/promises");
 const source = fs.readFileSync("extension/background.js", "utf8");
+const policy = fs.readFileSync("extension/download-url.js", "utf8");
 const url = "https://cdn.example.test/download?id=1";
+const boundary = url.padEnd(16384, "a");
+const unsupported = ["ftp://example.test/a.zip", "ftps://example.test/a.zip", "sftp://example.test/a.zip",
+  "file:///a.zip", "data:text/plain,test", "blob:https://example.test/test", "https://x:y@test/a.zip",
+  boundary + "b", "https://example.test/" + "文".repeat(1900)];
 const event = () => ({addListener(f) { this.fire = f; }, hasListener(f) { return this.fire === f; }});
 
 function browser(chromium) {
@@ -55,7 +60,13 @@ function browser(chromium) {
     }}
   };
   const ctx = {chrome:api,URL,clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref()};
-  vm.runInNewContext(source,ctx);
+  vm.createContext(ctx);
+  if (chromium) ctx.importScripts = file => {
+    assert.equal(file,"download-url.js");
+    vm.runInContext(policy,ctx);
+  };
+  else vm.runInContext(policy,ctx);
+  vm.runInContext(source,ctx);
   function create(id, extra={}) {
     const item={id,url,state:"in_progress",paused:false,danger:"safe",filename:"/private/a.txt",totalBytes:42,bytesReceived:10,...extra};
     items.set(id,item);
@@ -79,7 +90,7 @@ async function checkCompatibility() {
   api.runtime.getManifest = () => ({version:"1.2.3"});
   let reply = {protocol:1, running:true, version:"2.1.0"};
   api.runtime.sendNativeMessage = async () => reply;
-  vm.runInNewContext(fs.readFileSync("extension/popup.js", "utf8"), {chrome:api, document});
+  vm.runInNewContext(policy + "\n" + fs.readFileSync("extension/popup.js", "utf8"), {chrome:api, document, URL});
   await tick();
   assert.equal(fields.connection.textContent, "ready");
   reply.running = false;
@@ -88,10 +99,62 @@ async function checkCompatibility() {
   reply = {protocol:2, running:true, version:"1.2.3"};
   await fields.check.onclick();
   assert.equal(fields.connection.textContent, "legacy");
+  const sent = [];
+  api.runtime.sendMessage = async request => { sent.push(request.url); return "queued"; };
+  for (const raw of [...unsupported, "https://", "http:missing-host"]) {
+    document.getElementById("url").value = raw;
+    await fields.manual.onsubmit({preventDefault(){}});
+    assert.equal(fields.result.textContent, "invalid");
+  }
+  fields.url.value = boundary;
+  await fields.manual.onsubmit({preventDefault(){}});
+  assert.deepEqual(sent, [boundary]);
+}
+
+async function checkBypass() {
+  for (const chromium of [true, false]) {
+    const {prefs, calls, ports, create} = browser(chromium);
+    prefs.skipNext = true;
+    let id = 0;
+    for (const raw of unsupported) {
+      await create(++id, {url:raw});
+      await create(++id, {finalUrl:raw});
+      await create(++id, {url:raw, finalUrl:url});
+    }
+    await tick();
+    assert.equal(prefs.skipNext,true);
+    assert.deepEqual(calls,[]);
+    assert.equal(ports.length,0);
+  }
+
+  const {api} = browser(true);
+  api.extension = {inIncognitoContext:false};
+  api.storage.onChanged = event();
+  const sent = [], location = new URL("https://example.test/");
+  api.runtime.sendMessage = async msg => { sent.push(msg.url); };
+  class Anchor extends URL {
+    getAttribute() { return this.href; }
+    hasAttribute(name) { return name === "download"; }
+  }
+  const window = {addEventListener(name,handler){this[name]=handler;}};
+  vm.runInNewContext(policy + "\n" + fs.readFileSync("extension/links.js","utf8"),
+    {chrome:api, window, location, HTMLAnchorElement:Anchor, URL});
+  await tick();
+  function click(raw) {
+    let prevented = false;
+    window.click({isTrusted:true,cancelable:true,button:0,composedPath:()=>[new Anchor(raw)],
+      preventDefault(){prevented=true;}});
+    return prevented;
+  }
+  for (const raw of unsupported) assert.equal(click(raw),false);
+  const direct = "https://example.test/a.zip?source=ftp://other.test";
+  assert.equal(click(direct),true);
+  assert.deepEqual(sent,[direct]);
 }
 
 async function main() {
   await checkCompatibility();
+  await checkBypass();
   const {create,api,ports,calls,prefs,items}=browser(true);
   for (const p of [{incognito:true},{danger:"uncommon"},{mime:"text/html"},{paused:true},
                    {url:"blob:https://example.test/test"},{byExtensionId:"other"},{url:"https://x:y@test/"}])
@@ -201,6 +264,7 @@ async function main() {
   await headers.fire({...response,incognito:true});
   assert.equal(ff.ports.length,0);
   await headers.fire({...response,url:"https://other.test/file"});
+  await headers.fire({...response,url:boundary+"b"});
   assert.equal(ff.ports.length,0);
   const review=headers.fire(response);
   await tick();
