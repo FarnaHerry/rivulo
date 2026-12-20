@@ -5,6 +5,7 @@
   "error": { "message": "Could not reach Rivulo. Open Extensions in Rivulo and run Quick install again." },
   "checking": { "message": "Checking connection…" },
   "check": { "message": "Check" },
+  "unavailable": { "message": "Connection unavailable" },
   "ready": { "message": "Connected to desktop" },
   "offline": { "message": "Rivulo is closed. A download can start it." },
   "legacy": { "message": "Update Rivulo and run Quick install again" },

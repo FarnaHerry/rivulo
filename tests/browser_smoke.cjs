@@ -79,6 +79,14 @@ async function main() {
     console.log("Status:", await panel.locator("#connection").textContent());
     assert.equal(await panel.locator("#connection").getAttribute("data-ready"), "true");
     await panel.locator("#enabled:enabled").waitFor();
+    const form = panel.locator("#manual");
+    await panel.locator("#url").fill("ftp://example.test/file.zip");
+    const before = await form.boundingBox();
+    await panel.locator("#send").click();
+    await panel.locator("#result").waitFor();
+    assert.deepEqual(await form.boundingBox(), before);
+    await panel.locator("#result").waitFor({state:"hidden", timeout:6000});
+    assert.deepEqual(await form.boundingBox(), before);
     assert.equal(await panel.locator("#enabled").isChecked(), false);
     await panel.locator("#enabled").check();
     await waitFor(() => worker.evaluate(async () => (await chrome.storage.local.get("consent")).consent));

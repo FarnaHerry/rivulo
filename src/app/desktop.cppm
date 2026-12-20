@@ -90,11 +90,10 @@ export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
 }
 
 export enum class Browser { chrome, edge, chromium, firefox };
-export enum class Result { idle, preparing, missing, error, launchFailed, ready };
+export enum class Result { idle, preparing, missing, error, ready };
 export struct Installation {
     Result result = Result::idle;
     fs::path selection, binary;
-    bool copied = false;
     bool operator==(const Installation&) const = default;
 };
 

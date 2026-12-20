@@ -5,8 +5,12 @@ document.documentElement.lang = api.i18n.getUILanguage();
 for (const node of document.querySelectorAll("[data-text]"))
   node.textContent = message(node.dataset.text);
 
+let dismissResult;
 function result(status) {
-  field("result").textContent = status ? message(status) : "";
+  clearTimeout(dismissResult);
+  const toast = field("result");
+  toast.textContent = status ? message(status) : "";
+  if (status) dismissResult = setTimeout(() => { toast.textContent = ""; }, 4000);
 }
 
 async function check() {
@@ -18,7 +22,9 @@ async function check() {
     const reply = await api.runtime.sendNativeMessage("io.github.farnaherry.rivulo", {op: "ping"});
     status = reply?.protocol === 1 ? (reply.running ? "ready" : "offline") : "legacy";
   } catch { /* Show registration instructions below. */ }
-  connection.textContent = message(status);
+  const problem = status === "missing" || status === "legacy";
+  connection.textContent = message(problem ? "unavailable" : status);
+  if (problem) result(status);
   connection.dataset.ready = status === "ready";
   field("check").disabled = false;
 }
@@ -41,7 +47,7 @@ async function load() {
   const prefs = await api.storage.local.get(["enabled", "consent", "lastStatus", "domains"]);
   toggle.checked = !!(prefs.enabled && prefs.consent);
   toggle.disabled = false;
-  result(prefs.lastStatus);
+  if (prefs.lastStatus && !field("result").textContent) result(prefs.lastStatus);
   domains = prefs.domains || [];
   bypass = !!(await once.get("skipNext")).skipNext;
   drawSkip();
@@ -145,7 +151,7 @@ field("manual").onsubmit = async event => {
     const url = rivuloDownloadUrl(input.value);
     if (!url) return result("invalid");
     const status = await api.runtime.sendMessage({op: "send", url: url.href});
-    result(status);
+    result(status || "error");
     if (status === "queued") input.value = "";
   } catch { result("error"); }
   finally { field("send").disabled = false; }
@@ -215,6 +221,9 @@ scan.onclick = async () => {
     showResources(response.items);
     status.textContent = message(!response.items.length ? "noResources" :
       response.truncated ? "limited" : "scanDone");
-  } catch { status.textContent = message("scanFailed"); }
+  } catch {
+    status.textContent = message("scanHelp");
+    result("scanFailed");
+  }
   finally { scan.disabled = false; }
 };

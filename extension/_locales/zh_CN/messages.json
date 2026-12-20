@@ -5,6 +5,7 @@
   "error": { "message": "无法连接 Rivulo，请在 Rivulo 的「浏览器扩展」页面重新执行「快速安装」。" },
   "checking": { "message": "正在检测连接…" },
   "check": { "message": "检测连接" },
+  "unavailable": { "message": "连接不可用" },
   "ready": { "message": "桌面端已连接" },
   "offline": { "message": "桌面端未运行，接管时会尝试启动。" },
   "legacy": { "message": "请升级 Rivulo 并重新快速安装扩展" },

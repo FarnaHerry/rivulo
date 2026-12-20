@@ -90,7 +90,10 @@ async function checkCompatibility() {
   api.runtime.getManifest = () => ({version:"1.2.3"});
   let reply = {protocol:1, running:true, version:"2.1.0"};
   api.runtime.sendNativeMessage = async () => reply;
-  vm.runInNewContext(policy + "\n" + fs.readFileSync("extension/popup.js", "utf8"), {chrome:api, document, URL});
+  let dismiss;
+  vm.runInNewContext(policy + "\n" + fs.readFileSync("extension/popup.js", "utf8"), {
+    chrome:api, document, URL, clearTimeout(){ dismiss = null; }, setTimeout(fn){ dismiss = fn; }
+  });
   await tick();
   assert.equal(fields.connection.textContent, "ready");
   reply.running = false;
@@ -98,7 +101,10 @@ async function checkCompatibility() {
   assert.equal(fields.connection.textContent, "offline");
   reply = {protocol:2, running:true, version:"1.2.3"};
   await fields.check.onclick();
-  assert.equal(fields.connection.textContent, "legacy");
+  assert.equal(fields.connection.textContent, "unavailable");
+  assert.equal(fields.result.textContent, "legacy");
+  dismiss();
+  assert.equal(fields.result.textContent, "");
   const sent = [];
   api.runtime.sendMessage = async request => { sent.push(request.url); return "queued"; };
   for (const raw of [...unsupported, "https://", "http:missing-host"]) {

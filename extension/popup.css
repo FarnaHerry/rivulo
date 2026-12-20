@@ -21,7 +21,11 @@ p, output, #connection { font-size: 13px; color: var(--muted); margin: 6px 0 0 }
 #connection { margin: 0 }
 #connection[data-ready=true] { color: var(--accent) }
 #connection[data-ready=false] { color: var(--alert) }
-output { margin: 0 4px }
+output {
+  position: fixed; z-index: 5; top: 12px; left: 12px; width: min(340px, calc(100% - 24px));
+  margin: 0; padding: 12px 14px; border-radius: 12px; pointer-events: none;
+  background: var(--text); color: var(--bg); box-shadow: 0 4px 14px #0003;
+}
 output:empty { display: none }
 label { justify-content: space-between; font-weight: 600 }
 label[for=enabled], button, input[type=checkbox] { cursor: pointer }

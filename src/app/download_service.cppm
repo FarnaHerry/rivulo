@@ -31,6 +31,7 @@ export bool acceptsBatch(Action action, State state) {
 
 export struct Change {
     std::optional<Download> task;
+    bool restored = false;
     std::uint64_t forgotten = 0;
     std::string error;
     std::string proposed;
@@ -361,7 +362,8 @@ export class DownloadService {
                 launch(row);
                 continue;
             }
-            publish(row, false);
+            // Preserve failed history without replaying old failure notifications.
+            sink_({.task = row, .restored = true});
         }
         for (;;) {
             if (listen_) {

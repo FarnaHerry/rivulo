@@ -66,14 +66,11 @@ const auto& icon = ::app::images::rivulo;
 
 using Fields = std::map<std::string, TextEditingValue>;
 
-enum class Issue { none, url, path, connections };
-
 struct Draft {
   huxerui::State<TextEditingValue> url{TextEditingValue{}}, name{TextEditingValue{}}, mirrors{TextEditingValue{}};
   huxerui::State<bool> advanced{false};
   huxerui::State<Fields> fields{Fields{}};
   huxerui::State<std::size_t> mode{0}, format{0};
-  huxerui::State<Issue> issue{Issue::none};
 };
 
 enum class SortField { added, name, size };
@@ -106,12 +103,24 @@ struct Model {
       else proposed = std::exchange(reviewing, {});
     }
     adding = false;
-    error = std::string{};
   }
   std::optional<WindowHandle> window;
   bool retired = false;
   bool quitting = false;
-  std::function<void(std::string)> toast;
+  std::optional<ToastHandle> toastHost;
+  LayerId visibleToast = 0;
+  std::string deferredToast;
+
+  void toast(std::string message) {
+    if (message.empty()) return;
+    if (!toastHost || !window || window->LifecycleState() == WindowLifecycleState::Background) {
+      deferredToast = std::move(message);
+      return;
+    }
+    if (visibleToast) toastHost->Dismiss(visibleToast);
+    visibleToast = toastHost->Show(std::move(message), ToastOptions{3.5});
+  }
+
   huxerui::State<std::string> proposed{std::string{}};
   std::string reviewing;
   huxerui::State<Preferences> prefs{Preferences{}};
@@ -147,7 +156,6 @@ struct Model {
   void begin(std::string link = {}) {
     if (adding.Get() || removing.Get() || !loaded.Get()) return;
     details = 0;
-    error = std::string{};
     reviewing = std::move(link);
     draft = Draft{};
     draft.url = TextEditingValue::FromText(reviewing);
@@ -157,8 +165,8 @@ struct Model {
     folder = TextEditingValue::FromText(folderName());
     adding = true;
   }
-  std::function<void(Id, bool, std::string)> notify;
-  std::string saveError, removeError, captureExpired, engineBlocked;
+  std::function<void(const Download&)> notify;
+  std::string saveError, removeError, captureExpired, reviewFailed, engineBlocked;
   struct Summary {
     int group;
     Status status;
@@ -170,7 +178,6 @@ struct Model {
   huxerui::State<Id> details{0};
   huxerui::State<Id> removing{0};
   huxerui::State<bool> deleteFiles{false};
-  huxerui::State<std::string> error{std::string{}};
   huxerui::State<TextEditingValue> folder{TextEditingValue::FromText(displayPath(startup.downloads))};
   std::vector<FileReference> grants;
 
@@ -181,7 +188,7 @@ struct Model {
   huxerui::State<SortOrder> order{SortOrder{}};
   huxerui::State<std::uint64_t> rate{0};
 
-  void update(Download row) {
+  void update(Download row, bool restored) {
     auto id = row.id;
     if (removing.Get() == id && row.active()) requestRemoval();
     auto it = rows.find(id);
@@ -195,15 +202,14 @@ struct Model {
                  row.status.state, row.status.total, std::move(name), std::move(key)};
       ++revision;
     }
+    if (!restored && notify && (row.status.state == Status::failed ||
+        (row.status.state == Status::complete && it != rows.end() && it->second->status.state != Status::complete)))
+      notify(row);
     if (it == rows.end()) {
       rows.emplace(row.id, huxerui::State<Download>(row));
       rate += row.status.speed;
     } else {
       auto old = it->second->status;
-      if (old.state != row.status.state) {
-        if (notify && (row.status.state == Status::complete || row.status.state == Status::failed))
-          notify(row.id, row.status.state == Status::complete, filename(row));
-      }
       rate = rate.Get() - old.speed + row.status.speed;
       it->second = std::move(row);
     }
@@ -225,13 +231,11 @@ Indication feedback(Color color) {
                     .hover = IndicationLayer{.fill = hover}, .press = IndicationLayer{.fill = press}};
 }
 
-View OptionField(huxerui::State<Fields> fields, std::string key, std::string label,
-                 std::function<void()> edited = {}) {
+View OptionField(huxerui::State<Fields> fields, std::string key, std::string label) {
   auto initial = fields->contains(key) ? fields->at(key) : TextEditingValue{};
   return TextField(initial).Variant(TextFieldVariant::Outlined).Label(label)
-      .OnChanged([fields, key, edited](const TextEditingValue& value) {
+      .OnChanged([fields, key](const TextEditingValue& value) {
         fields.Update([&](Fields& options) { options[key] = value; });
-        if (edited) edited();
       });
 }
 
@@ -265,25 +269,13 @@ std::string fileLabel(const fs::path& path) {
 
 std::string displaySource(const std::string& url);
 
-View CaptureSummary(ModelPtr model, const ColorScheme& c) {
-  auto from = displaySource(model->reviewing);
-  auto start = from.find("://");
-  if (start != std::string::npos) from.erase(0, start + 3);
-  from = from.substr(0, from.find('/'));
-  if (model->browserSize) from += "   ·   " + bytes(model->browserSize);
-  return Row {
-    Text(fileLabel(model->suggestedName)).Align(TextAlign::Center).VerticalAlign(TextVerticalAlign::Center)
-        .With(Frame{48, 48}, Background(c.primary_container), Foreground(c.primary), FontSize(12), CornerRadius(10)),
-    Column {
-      Head(displayPath(model->suggestedName), 17, c.on_surface),
-      Text(from).LineLimit(1).Overflow(TextOverflow::Ellipsis).With(Foreground(c.on_surface_variant), FontSize(13)),
-    }.With(Grow(), Spacing(3), CrossAlign(CrossAxisAlignment::Stretch)),
-  }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center));
-}
+constexpr float editorWidth = 590, editorHeight = 374, expandedHeight = 600, editorTitleHeight = 48;
+
+View rule(const ColorScheme& c);
 
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
-  auto [url, name, mirrors, advanced, fields, mode, format, issue] = model->draft;
+  auto [url, name, mirrors, advanced, fields, mode, format] = model->draft;
   const bool captured = model->standalone;
   const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
   const std::vector<std::string> formats{"mp4", "mkv"};
@@ -292,167 +284,178 @@ View NewTask(ModelPtr model) {
   const auto& c = UseTheme().colors;
   const auto invalidUrl = UseString(msg::invalidUrl), invalidPath = UseString(msg::invalidPath);
   const auto invalidCount = UseString(msg::invalidCount);
-  auto validation = issue.Get() == Issue::url ? invalidUrl : issue.Get() == Issue::path ? invalidPath :
-                    issue.Get() == Issue::connections ? invalidCount : std::string{};
-  auto clear = [issue](Issue changed) {
-    if (issue.Get() == changed) issue = Issue::none;
-  };
+  auto title = UseString(captured ? msg::browserDownload : model->reviewing.empty() ? msg::newTask : msg::review);
+  auto heading = Row {
+    Image(icon).With(Frame{26, 26}), Head(title, 16, c.on_surface).With(Grow()),
+  }.With(Spacing(10), Grow(), CrossAlign(CrossAxisAlignment::Center));
+  auto source = captured ? TextEditingValue{} : url.Get();
+  if (captured) {
+    // The original URL stays locked, including any private query string.
+    auto origin = displaySource(model->reviewing);
+    origin = origin.substr(0, origin.find('/', origin.find("://") + 3));
+    if (model->browserSize) origin += "   ·   " + bytes(model->browserSize);
+    source = TextEditingValue::FromText(origin);
+  }
   // Outlined fields reserve space above the border for the floating label.
   // Align the picker with the bottom of the 36 dp editor, excluding that inset.
   const Frame pickerFrame{.width = 88, .height = 36};
   return Column {
-    captured ? View{} : View(Row {
-      Head(model->reviewing.empty() ? UseString(msg::newTask) : UseString(msg::review), 20, c.on_surface),
-      Spacer(),
-      IconButton(symbol(Glyph::close), UseString(msg::close)).OnClick([model] { model->leaveForm(); }),
-    }.With(CrossAlign(CrossAxisAlignment::Center))),
-    ScrollView {
-      Column {
-        captured ? CaptureSummary(model, c) : View(Row {
-          TextField(url).Variant(TextFieldVariant::Outlined).Label(UseString(isTorrent(url->text) ? msg::torrentType : msg::url)).Placeholder(UseString(msg::urlHint))
-              .LeadingIcon(symbol(Glyph::link))
-              .OnChanged([url, clear](const TextEditingValue& text) { url = text; clear(Issue::url); }).With(Grow()),
-          Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url, clear] {
-            scope.Launch([picker, model, url, clear]() -> Task<void> {
-              FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
-              auto file = co_await picker->OpenFileAsync(std::move(filter));
-              if (file && file->AsFile()) {
-                url = TextEditingValue::FromText(file->AsFile()->Path());
-                clear(Issue::url);
-                model->grants.push_back(*file);
-              }
-            });
-          }),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End))),
-        TextField(name).Variant(TextFieldVariant::Outlined).Label(UseString(msg::filename)).Placeholder(UseString(msg::nameHint))
-            .OnChanged([name, clear](const TextEditingValue& text) { name = text; clear(Issue::path); }),
-        Row {
-          TextField(model->folder).Variant(TextFieldVariant::Outlined).Label(UseString(msg::folder))
-              .OnChanged([model, clear](const TextEditingValue& text) { model->folder = text; clear(Issue::path); }).With(Grow()),
-          Button(UseString(msg::browse)).With(pickerFrame, Enabled(picker->CanOpenDirectories(true))).OnClick([scope, picker, model, clear] {
-            scope.Launch([picker, model, clear]() -> Task<void> {
-              auto selected = co_await picker->OpenDirectoryAsync(true);
-              if (selected && selected->AsFile()) {
-                model->folder = TextEditingValue::FromText(selected->AsFile()->Path());
-                clear(Issue::path);
-                model->grants.push_back(*selected);
-              }
-            });
-          }),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
-        Switch(UseString(msg::advanced), advanced).OnChanged([advanced, clear](bool value) {
-          advanced = value;
-          if (!value) clear(Issue::connections);
-        }),
-        !advanced.Get() ? View{} : View(Column {
+    captured ? View(WindowTitleBar {heading}.With(Frame{.height = editorTitleHeight},
+        Padding(EdgeInsets::Symmetric(18, 0)), CrossAlign(CrossAxisAlignment::Center))) :
+        View(Row {
+          heading,
+          IconButton(symbol(Glyph::close), UseString(msg::close)).OnClick([model] { model->leaveForm(); }),
+        }.With(Frame{.height = editorTitleHeight}, Padding(EdgeInsets::Symmetric(18, 0)),
+               CrossAlign(CrossAxisAlignment::Center))),
+    rule(c),
+    Column {
+      ScrollView {
+        Column {
           Row {
-            OptionField(fields, "split", UseString(msg::connections), [clear] { clear(Issue::connections); }).With(Grow()),
-            OptionField(fields, "max-download-limit", UseString(msg::limit)).With(Grow()),
-          }.With(Spacing(12)),
-          TextField(mirrors).Variant(TextFieldVariant::Outlined).Label(UseString(msg::mirrors))
-              .LineLimits(TextFieldLineLimits::MultiLine(2, 5))
-              .OnChanged([mirrors](const TextEditingValue& text) { mirrors = text; }),
-          OptionField(fields, "checksum", UseString(msg::checksum)),
-          OptionField(fields, "all-proxy", UseString(msg::proxy)),
-          OptionField(fields, "user-agent", "User-Agent"),
-          OptionField(fields, "referer", "Referer"),
-          OptionField(fields, "select-file", UseString(msg::fileIds)),
+            TextField(source).Variant(TextFieldVariant::Outlined)
+                .Label(UseString(captured ? msg::taskSource : isTorrent(url->text) ? msg::torrentType : msg::url))
+                .Placeholder(UseString(msg::urlHint)).LeadingIcon(symbol(Glyph::link))
+                .InputConfiguration({.read_only = captured})
+                .OnChanged([url, captured](const TextEditingValue& text) { if (!captured) url = text; }).With(Grow()),
+            captured ? View{} : View(Button(UseString(msg::torrent)).With(pickerFrame, Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, url] {
+              scope.Launch([picker, model, url]() -> Task<void> {
+                FilePickerFilter filter{.name = "Torrent", .extensions = {"torrent"}};
+                auto file = co_await picker->OpenFileAsync(std::move(filter));
+                if (file && file->AsFile()) {
+                  url = TextEditingValue::FromText(file->AsFile()->Path());
+                  model->grants.push_back(*file);
+                }
+              });
+            })),
+          }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
+          TextField(name).Variant(TextFieldVariant::Outlined).Label(UseString(msg::filename)).Placeholder(UseString(msg::nameHint))
+              .OnChanged([name](const TextEditingValue& text) { name = text; }),
           Row {
-            Column {
-              Text(UseString(msg::media)).With(FontSize(13), Foreground(c.on_surface_variant)),
-              Select(modes, mode, [](const std::string& s) { return Text(s).Key(s); })
-                  .Label(UseString(msg::media)).OnChanged([mode](std::size_t i) { mode = i; }),
-            }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
-            Column {
-              Text(UseString(msg::format)).With(FontSize(13), Foreground(c.on_surface_variant)),
-              Select(formats, format, [](const std::string& s) { return Text(s).Key(s); })
-                  .Label(UseString(msg::format)).OnChanged([format](std::size_t i) { format = i; }),
-            }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
-          }.With(Spacing(12)),
-          OptionField(fields, "media-video", UseString(msg::video)),
-          OptionField(fields, "media-audio", UseString(msg::audio)),
-          OptionField(fields, "media-subtitles", UseString(msg::subtitles)),
-          OptionField(fields, "media-record-time", UseString(msg::record)),
-        }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch))),
-      }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
-    }.With(UseScrollRail(), Grow()),
-    Row {
-      Text(validation).LineLimit(2).Overflow(TextOverflow::Ellipsis)
-          .With(Grow(), FontSize(13), Foreground(c.error)),
-      captured ? View(Theme(ThemeDefinition{}.Set(ButtonStyle{
-          .background = c.surface, .label_style = {Font::System(14), c.on_surface_variant},
-          .indication = feedback(c.primary)}),
-        Button(UseString(msg::cancel)).OnClick([model] {
-          if (model->window && !model->capture.empty()) model->window->Close();
-        }))) : View{},
-      Theme(ThemeDefinition{}.Set(ButtonStyle{
-          .background = c.background, .label_style = {Font::System(14), c.on_surface},
-          .indication = feedback(c.primary)}),
-        Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
-            model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
-          if (captured && model->window) {
-            if (model->capture.empty()) return;
-            service->dismiss(std::exchange(model->reviewing, {}), std::exchange(model->capture, {}), true);
-            model->window->Close();
-          }
-          else model->leaveForm(true);
-        })),
-      Button(UseString(msg::start)).OnClick([=] {
-        if (captured && model->capture.empty()) return;
-        auto link = url->text;
-        if (auto first = link.find_first_not_of(" \r\n\t"); first != std::string::npos)
-          link = link.substr(first, link.find_last_not_of(" \r\n\t") - first + 1);
-        const bool magnet = link.starts_with("magnet:?");
-        const bool ed2k = link.starts_with("ed2k://|file|");
-        if (!link.starts_with("http://") && !link.starts_with("https://") &&
-            !link.starts_with("sftp://") && !magnet && !ed2k && !isTorrent(link)) {
-          issue = Issue::url;
-          return;
-        }
-        Options options{{"split", std::to_string(model->prefs->connections)}};
-        if (advanced.Get()) {
-          for (const auto& [key, field] : fields.Get()) if (!field.text.empty()) options[key] = field.text;
-          const auto& split = options.at("split");
-          int count = 0;
-          auto end = split.data() + split.size();
-          auto parsed = std::from_chars(split.data(), end, count);
-          if (parsed.ec != std::errc{} || parsed.ptr != end || count < 1 || count > 64) {
-            issue = Issue::connections;
+            TextField(model->folder).Variant(TextFieldVariant::Outlined).Label(UseString(msg::folder))
+                .OnChanged([model](const TextEditingValue& text) { model->folder = text; }).With(Grow()),
+            Button(UseString(msg::browse)).With(pickerFrame, Enabled(picker->CanOpenDirectories(true))).OnClick([scope, picker, model] {
+              scope.Launch([picker, model]() -> Task<void> {
+                auto selected = co_await picker->OpenDirectoryAsync(true);
+                if (selected && selected->AsFile()) {
+                  model->folder = TextEditingValue::FromText(selected->AsFile()->Path());
+                  model->grants.push_back(*selected);
+                }
+              });
+            }),
+          }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
+          Switch(UseString(msg::advanced), advanced).OnChanged([advanced, captured, model](bool value) {
+            advanced = value;
+            if (captured && model->window)
+              (void)model->window->SetClientSize({editorWidth, value ? expandedHeight : editorHeight});
+          }),
+          !advanced.Get() ? View{} : View(Column {
+            Row {
+              OptionField(fields, "split", UseString(msg::connections)).With(Grow()),
+              OptionField(fields, "max-download-limit", UseString(msg::limit)).With(Grow()),
+            }.With(Spacing(12)),
+            TextField(mirrors).Variant(TextFieldVariant::Outlined).Label(UseString(msg::mirrors))
+                .LineLimits(TextFieldLineLimits::MultiLine(2, 5))
+                .OnChanged([mirrors](const TextEditingValue& text) { mirrors = text; }),
+            OptionField(fields, "checksum", UseString(msg::checksum)),
+            OptionField(fields, "all-proxy", UseString(msg::proxy)),
+            OptionField(fields, "user-agent", "User-Agent"),
+            OptionField(fields, "referer", "Referer"),
+            OptionField(fields, "select-file", UseString(msg::fileIds)),
+            Row {
+              Column {
+                Text(UseString(msg::media)).With(FontSize(13), Foreground(c.on_surface_variant)),
+                Select(modes, mode, [](const std::string& s) { return Text(s).Key(s); })
+                    .Label(UseString(msg::media)).OnChanged([mode](std::size_t i) { mode = i; }),
+              }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
+              Column {
+                Text(UseString(msg::format)).With(FontSize(13), Foreground(c.on_surface_variant)),
+                Select(formats, format, [](const std::string& s) { return Text(s).Key(s); })
+                    .Label(UseString(msg::format)).OnChanged([format](std::size_t i) { format = i; }),
+              }.With(Grow(), Spacing(6), CrossAlign(CrossAxisAlignment::Stretch)),
+            }.With(Spacing(12)),
+            OptionField(fields, "media-video", UseString(msg::video)),
+            OptionField(fields, "media-audio", UseString(msg::audio)),
+            OptionField(fields, "media-subtitles", UseString(msg::subtitles)),
+            OptionField(fields, "media-record-time", UseString(msg::record)),
+          }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Stretch))),
+        }.With(Padding(railGutter), Spacing(14), CrossAlign(CrossAxisAlignment::Stretch)),
+      }.With(UseScrollRail(), Grow()),
+      Row {
+        Spacer(),
+        captured ? View(Theme(ThemeDefinition{}.Set(ButtonStyle{
+            .background = c.surface, .label_style = {Font::System(14), c.on_surface_variant},
+            .indication = feedback(c.primary)}),
+          Button(UseString(msg::cancel)).OnClick([model] {
+            if (model->window && !model->capture.empty()) model->window->Close();
+          }))) : View{},
+        Theme(ThemeDefinition{}.Set(ButtonStyle{
+            .background = c.background, .label_style = {Font::System(14), c.on_surface},
+            .indication = feedback(c.primary)}),
+          Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
+              model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
+            if (captured && model->window) {
+              if (model->capture.empty()) return;
+              service->dismiss(std::exchange(model->reviewing, {}), std::exchange(model->capture, {}), true);
+              model->window->Close();
+            }
+            else model->leaveForm(true);
+          })),
+        Button(UseString(msg::start)).OnClick([=] {
+          if (captured && model->capture.empty()) return;
+          auto link = captured ? model->reviewing : url->text;
+          if (auto first = link.find_first_not_of(" \r\n\t"); first != std::string::npos)
+            link = link.substr(first, link.find_last_not_of(" \r\n\t") - first + 1);
+          const bool magnet = link.starts_with("magnet:?");
+          const bool ed2k = link.starts_with("ed2k://|file|");
+          if (!link.starts_with("http://") && !link.starts_with("https://") &&
+              !link.starts_with("sftp://") && !magnet && !ed2k && !isTorrent(link)) {
+            model->toast(invalidUrl);
             return;
           }
-          options["mirrors"] = mirrors->text;
-          options["media"] = modes[mode.Get()];
-          options["media-format"] = formats[format.Get()];
-        }
-        auto file = name->text;
-        if (file.empty()) {
-          auto base = link.substr(0, link.find_first_of("?#"));
-          file = base.substr(base.rfind('/') + 1);
-          if (magnet) file = std::format("Magnet-{:x}", std::hash<std::string>{}(link));
-          if (isTorrent(link)) file = displayPath(asPath(link).stem());
-          if (ed2k) file = link.substr(13, link.find('|', 13) - 13);
-          if (base.ends_with(".m3u8") || base.ends_with(".mpd"))
-            file = displayPath(asPath(file).stem()) + "." + formats[advanced.Get() ? format.Get() : 0];
-          if (file.empty()) file = "download";
-        }
-        auto folder = asPath(model->folder->text);
-        if (!folder.is_absolute() || file == "." || file == ".." ||
-            file.find_first_of("/\\:\r\n") != std::string::npos) {
-          issue = Issue::path;
-          return;
-        }
-        auto capture = model->reviewing.empty() ? fs::path{} : std::exchange(model->capture, {});
-        service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}), capture);
-        model->error = std::string{};
-        model->page = DesktopPage::tasks;
-        model->filter = 0;
-        model->query = TextEditingValue{};
-        model->adding = false;
-        if (captured && model->window) model->window->Close();
-      }),
-    }.With(Padding(railGutter), Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
-  }.With(captured ? Frame{} : Frame{.width = 590, .height = advanced.Get() ? 600.0F : 364.0F},
-         Spacing(14), Padding(22), CornerRadius(16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+          Options options{{"split", std::to_string(model->prefs->connections)}};
+          if (advanced.Get()) {
+            for (const auto& [key, field] : fields.Get()) if (!field.text.empty()) options[key] = field.text;
+            const auto& split = options.at("split");
+            int count = 0;
+            auto end = split.data() + split.size();
+            auto parsed = std::from_chars(split.data(), end, count);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || count < 1 || count > 64) {
+              model->toast(invalidCount);
+              return;
+            }
+            options["mirrors"] = mirrors->text;
+            options["media"] = modes[mode.Get()];
+            options["media-format"] = formats[format.Get()];
+          }
+          auto file = name->text;
+          if (file.empty()) {
+            auto base = link.substr(0, link.find_first_of("?#"));
+            file = base.substr(base.rfind('/') + 1);
+            if (magnet) file = std::format("Magnet-{:x}", std::hash<std::string>{}(link));
+            if (isTorrent(link)) file = displayPath(asPath(link).stem());
+            if (ed2k) file = link.substr(13, link.find('|', 13) - 13);
+            if (base.ends_with(".m3u8") || base.ends_with(".mpd"))
+              file = displayPath(asPath(file).stem()) + "." + formats[advanced.Get() ? format.Get() : 0];
+            if (file.empty()) file = "download";
+          }
+          auto folder = asPath(model->folder->text);
+          if (!folder.is_absolute() || file == "." || file == ".." ||
+              file.find_first_of("/\\:\r\n") != std::string::npos) {
+            model->toast(invalidPath);
+            return;
+          }
+          auto capture = model->reviewing.empty() ? fs::path{} : std::exchange(model->capture, {});
+          service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}), capture);
+          model->page = DesktopPage::tasks;
+          model->filter = 0;
+          model->query = TextEditingValue{};
+          model->adding = false;
+          if (captured && model->window) model->window->Close();
+        }),
+      }.With(Padding(railGutter), Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+    }.With(Grow(), Spacing(14), Padding(EdgeInsets::Symmetric(22, 18)), CrossAlign(CrossAxisAlignment::Stretch)),
+  }.With(captured ? Frame{} : Frame{.width = editorWidth, .height = advanced.Get() ? expandedHeight : editorHeight},
+         CornerRadius(captured ? 0 : 16), Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
 std::string UseTaskState(Status status) {
@@ -555,7 +558,7 @@ View RowActions(ModelPtr model, Id id) {
   auto show = [scope, model, path = row.path, known = row.knownOutput()](bool reveal, std::string error) {
     scope.Launch([model, path, known, reveal, error]() -> Task<void> {
       auto ok = co_await RunWorker([path, known, reveal] { return desktop::showDownload(path, reveal, known); });
-      if (!ok && model->toast) model->toast(error);
+      if (!ok) model->toast(error);
     });
   };
   auto button = [](Glyph glyph, std::string label, bool enabled = true) {
@@ -588,7 +591,7 @@ View RowActions(ModelPtr model, Id id) {
           if (!model->rows.contains(id)) return;
           const auto& url = model->rows.at(id)->url;
           bool ok = !url.contains('\0') && clipboard->WriteText(url);
-          if (model->toast) model->toast(ok ? copied : copyFailed);
+          model->toast(ok ? copied : copyFailed);
         }),
     button(Glyph::info, UseString(msg::taskDetails)).OnClick([model, id] { model->details = id; }),
     row.active() ? command(Action::cancel, Glyph::close, UseString(msg::cancelDownload))
@@ -613,9 +616,8 @@ View TaskRow(ModelPtr model, Id id) {
   auto tint = accent;
   tint.alpha = 0.11F;
   auto desc = UseTaskState(s.state);
-  if (s.state == Status::failed) desc = s.errorCode.empty() ? UseString(msg::failedNotice) : UseString(msg::failed) + std::string(" · ") + s.errorCode;
   if (s.state == Status::downloading) desc += "   " + bytes(s.speed) + "/s";
-  if (!s.phase.empty()) desc += "  " + s.phase;
+  if (s.state != Status::failed && !s.phase.empty()) desc += "  " + s.phase;
   auto size = s.total ? bytes(s.completed) + "  /  " + bytes(s.total) : bytes(s.completed);
   if (s.speed && s.total > s.completed) {
     auto remaining = (s.total - s.completed) / s.speed;
@@ -735,31 +737,38 @@ View Extensions(ModelPtr model) {
   auto browser = static_cast<Browser>(selected.Get());
   auto result = state->result;
   bool busy = result == Result::preparing;
+  auto copied = UseString(msg::copied), failed = UseString(msg::copyFailed);
+  auto missing = UseString(msg::noBrowser), installError = UseString(msg::installError);
+  auto openFailed = UseString(msg::openFailed);
   auto prepare = [=](bool store) {
     if (state->result == Result::preparing) return;
     state = desktop::Installation{Result::preparing};
-    scope.Launch([state, clipboard, browser, store]() -> Task<void> {
+    scope.Launch([state, clipboard, browser, store, model, missing, installError, openFailed, copied, failed]() -> Task<void> {
       auto prepared = co_await RunWorker([browser] {
         auto source = startup.exe.parent_path().parent_path() / "extension";
         return desktop::install(browser, startup.program, source, startup.root);
       });
-      if (prepared.result == Result::ready) {
-        if (store) prepared.selection.clear();
-        else prepared.copied = clipboard->WriteText(displayPath(prepared.selection));
-        bool opened = co_await RunWorker([binary = prepared.binary, browser, store] {
-          return desktop::openExtensions(browser, binary, store);
-        });
-        if (!opened) prepared.result = Result::launchFailed;
+      if (prepared.result != Result::ready) {
+        model->toast(prepared.result == Result::missing ? missing : installError);
+        state = desktop::Installation{};
+        co_return;
       }
+      if (store) prepared.selection.clear();
+      const bool copiedPath = !store && clipboard->WriteText(displayPath(prepared.selection));
+      bool opened = co_await RunWorker([binary = prepared.binary, browser, store] {
+        return desktop::openExtensions(browser, binary, store);
+      });
+      if (!opened && store) prepared = {};
+      if (!opened) model->toast(!store && !copiedPath ? openFailed + " · " + failed : openFailed);
+      else if (!store) model->toast(copiedPath ? copied : failed);
       state = std::move(prepared);
     });
   };
   auto path = state->selection;
-  auto copied = UseString(msg::copied), failed = UseString(msg::copyFailed);
   auto folderFailed = UseString(msg::extensionFolderError);
   auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
-  auto status = result == Result::missing ? msg::noBrowser : result == Result::error ? msg::installError :
-      busy ? msg::installing : path.empty() && result == Result::ready ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
+  auto status = busy ? msg::installing : result == Result::idle ? msg::installInfo :
+      path.empty() ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
   auto images = std::array{::app::images::chrome, ::app::images::edge,
                            ::app::images::chromium, ::app::images::firefox};
   return panel(UseString(msg::browserSetup), Glyph::link, Column {
@@ -777,28 +786,22 @@ View Extensions(ModelPtr model) {
           .With(Enabled(!busy)).OnClick([prepare] { prepare(true); })),
       Button(UseString(msg::install)).With(Enabled(!busy)).OnClick([prepare] { prepare(false); }),
     }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
-    result == Result::idle ? View(Text(UseString(msg::installInfo)).With(FontSize(13), Foreground(c.on_surface_variant))) : View{},
-    result == Result::launchFailed ? View(Text(UseString(msg::openFailed)).With(Foreground(c.error))) : View{},
-    result == Result::idle ? View{} : View(Text(UseString(status)).With(FontSize(14), Foreground(result == Result::error || result == Result::missing ?
-        c.error : c.on_surface_variant))),
-    path.empty() ? View{} : View(Column {
-      Text(state->copied ? copied : failed).With(FontSize(13), Foreground(state->copied ? c.primary : c.error)),
-      Row {
+    Text(UseString(status)).With(FontSize(13), Foreground(c.on_surface_variant)),
+    path.empty() ? View{} : View(Row {
         Text(displayPath(path)).With(FontSize(13), Grow()),
         IconButton(symbol(Glyph::link), copyLabel).With(Tooltip(copyLabel)).OnClick([=] {
           auto ok = clipboard->WriteText(displayPath(path));
-          if (model->toast) model->toast(ok ? copied : failed);
+          model->toast(ok ? copied : failed);
         }),
         IconButton(symbol(Glyph::folder), folderLabel).With(Tooltip(folderLabel)).OnClick([=] {
           scope.Launch([path, browser, model, folderFailed]() -> Task<void> {
             bool ok = co_await RunWorker([path, browser] {
               return desktop::showDownload(path, browser == Browser::firefox, true);
             });
-            if (!ok && model->toast) model->toast(folderFailed);
+            if (!ok) model->toast(folderFailed);
           });
         }),
-      }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Center)),
-    }.With(Spacing(4), CrossAlign(CrossAxisAlignment::Stretch))),
+    }.With(Spacing(6), CrossAlign(CrossAxisAlignment::Center))),
   }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c);
 }
 
@@ -987,13 +990,12 @@ View AssociationSettings(ModelPtr model) {
       .With(Enabled(!busy)).OnClick([=] {
         if (model->associating.Get()) return;
         model->associating = true;
-        model->error = std::string{};
         scope.Launch([model, failed, sent, index, refresh]() -> Task<void> {
           auto ok = co_await RunWorker([index] { return desktop::associate(startup.program, index); });
           model->associating = false;
-          if (!ok) model->error = failed;
+          if (!ok) model->toast(failed);
           else if (!desktop::systemPicker) {
-            if (model->toast) model->toast(sent);
+            model->toast(sent);
             refresh();
           }
         });
@@ -1097,7 +1099,7 @@ View DownloadSettings(ModelPtr model) {
       if (!selected || !selected->AsFile()) co_return;
       auto path = selected->AsFile()->Path();
       if (!asPath(path).is_absolute()) {
-        model->error = invalidDir;
+        model->toast(invalidDir);
         co_return;
       }
       model->grants.push_back(*selected);
@@ -1138,7 +1140,7 @@ View AboutSettings(ModelPtr model) {
   auto openPage = [scope, model, failed](std::size_t index) {
     scope.Launch([model, index, failed]() -> Task<void> {
       if (!(co_await RunWorker([index] { return desktop::projectPage(index); })))
-        model->error = failed;
+        model->toast(failed);
     });
   };
   const bool dark = UseTheme().brightness == ThemeBrightness::Dark;
@@ -1246,7 +1248,6 @@ View EngineMonitor(ModelPtr model) {
   auto operate = [model](EngineCommand command) {
     if (model->operating.Get()) return;
     model->operating = true;
-    model->error = std::string{};
     service->engineCommand(command);
   };
   auto metric = [&](Glyph glyph, std::string label, std::string value) {
@@ -1551,39 +1552,59 @@ void UseTray(ModelPtr model) {
   }, available, loaded, showLabel, add, pause, resume, retry, quit);
 }
 
+void UseWindowToasts(ModelPtr model) {
+  auto window = UseWindow();
+  auto host = UseToast();
+  Lifecycle([model, window, host] {
+    model->window = window;
+    model->toastHost = host;
+    model->toast(std::exchange(model->deferredToast, {}));
+    return [model] {
+      model->window.reset();
+      model->toastHost.reset();
+      model->visibleToast = 0;
+    };
+  }, UseTheme().brightness);
+  window.OnLifecycleChanged([model](WindowLifecycleState state) {
+    if (state == WindowLifecycleState::Active)
+      model->toast(std::exchange(model->deferredToast, {}));
+  });
+}
+
 [[huxerui::composable]]
 View Desktop(ModelPtr model) {
   const auto& c = UseTheme().colors;
   auto window = UseWindow();
   auto app = UseApplication();
-  auto toast = UseToast();
+  UseWindowToasts(model);
   auto scope = UseApplicationTaskScope();
   auto notifications = app.LocalNotifications();
   auto completed = UseString(msg::completedNotice), failed = UseString(msg::failedNotice);
   auto saveError = UseString(msg::saveError);
   auto removeError = UseString(msg::removeFailed);
   auto captureExpired = UseString(msg::captureExpired);
+  auto reviewFailed = UseString(msg::reviewFailed);
   auto blocked = UseString(msg::engineBlocked);
   Lifecycle([=] {
-    model->window = window;
     model->saveError = saveError;
     model->removeError = removeError;
     model->captureExpired = captureExpired;
+    model->reviewFailed = reviewFailed;
     model->engineBlocked = blocked;
-    model->toast = [toast](std::string message) { toast.Show(message); };
     model->notify = [weak = std::weak_ptr<Model>(model), scope, notifications, completed, failed, prefs = model->prefs]
-                    (Id id, bool ok, std::string name) {
-      auto message = (ok ? completed : failed) + " · " + name;
-      if (auto target = weak.lock(); target && target->toast) target->toast(message);
+                    (const Download& task) {
+      const bool ok = task.status.state == Status::complete;
+      auto message = (ok ? completed : failed) + " · " + filename(task);
+      if (auto target = weak.lock())
+        target->toast(ok || task.status.errorCode.empty() ? message : message + " · " + task.status.errorCode);
       if (prefs->notifications && notifications.Capabilities().can_show) {
-        scope.Launch([notifications, id, message]() -> Task<void> {
+        scope.Launch([notifications, id = task.id, message]() -> Task<void> {
           co_await notifications.ShowAsync({
               .identifier = "rivulo." + std::to_string(id), .title = "Rivulo", .body = message});
         });
       }
     };
-    return [model] { model->window.reset(); model->toast = {}; };
-  }, completed, failed, saveError, removeError, captureExpired, blocked);
+  }, completed, failed, saveError, removeError, captureExpired, reviewFailed, blocked);
   UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
   Lifecycle([window, tray] {
@@ -1622,9 +1643,6 @@ View Desktop(ModelPtr model) {
       Sidebar(model, wide),
       Column {}.With(Frame{.width = 1}, Background(c.outline)),
       Column {
-        adding || model->error->empty() ? View{} : View(Text(model->error).With(Foreground(c.error)).OnClick([model] {
-          model->error = std::string{};
-        })),
         page == DesktopPage::settings ? Head(UseString(msg::settings), 23, c.on_surface) :
           page == DesktopPage::extensions ? Head(UseString(msg::extensions), 23, c.on_surface) : View{},
         page == DesktopPage::settings ? Settings(model) :
@@ -1652,21 +1670,14 @@ View Desktop(ModelPtr model) {
 
 [[huxerui::composable]]
 View BrowserReview(ModelPtr model) {
+  UseWindowToasts(model);
   auto window = UseWindow();
   window.OnCloseRequest([model] {
     if (!model->capture.empty()) model->leaveForm(true);
     return false;
   });
   window.OnShortcut(Key::Escape, {}, [window] { window.Close(); return true; });
-  const auto& c = UseTheme().colors;
-  return Column {
-    WindowTitleBar {
-      Image(icon).With(Frame{26, 26}), Head(UseString(msg::browserDownload), 16, c.on_surface), Spacer(),
-    }.With(Frame{.height = 44}, Padding(EdgeInsets::Symmetric(16, 0)), Spacing(10),
-           CrossAlign(CrossAxisAlignment::Center)),
-    rule(c),
-    NewTask(model).With(Grow()),
-  }.With(Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+  return NewTask(model);
 }
 
 [[huxerui::composable]]
@@ -1684,7 +1695,14 @@ View Root(ModelPtr model) {
   c.on_surface = dark ? Color::Rgb(234, 242, 245) : Color::Rgb(26, 43, 53);
   c.on_surface_variant = dark ? Color::Rgb(157, 177, 192) : Color::Rgb(87, 106, 124);
   c.outline = dark ? Color::Rgb(47, 61, 72) : Color::Rgb(224, 230, 235);
-  return FlatTheme {theme, model->standalone ? BrowserReview(model) : Desktop(model)};
+  auto definition = FlatThemeDefinition(theme);
+  if (model->standalone) {
+    // Leave the cancel, return and start buttons visible during validation.
+    definition.Set(ToastStyle{
+        .background = c.inverse_surface, .text_style = {Font::System(14), c.inverse_on_surface},
+        .viewport_padding = {.top = 16, .right = 16, .bottom = 64, .left = 16}});
+  }
+  return Theme {definition, model->standalone ? BrowserReview(model) : Desktop(model)};
 }
 
 View WindowContent(ModelPtr model) {
@@ -1708,8 +1726,8 @@ void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
   review->begin(change.proposed);
   try {
     auto window = app.OpenWindow([review] { return WindowContent(review); }, WindowOptions{
-        .title = "Rivulo", .initial_size = {580, 372}, .minimum_size = Size{440, 342},
-        .chrome_mode = WindowChromeMode::Custom, .title_bar_height = 44.0F});
+        .title = "Rivulo", .initial_size = {editorWidth, editorHeight}, .minimum_size = Size{440, 342},
+        .chrome_mode = WindowChromeMode::Custom, .title_bar_height = editorTitleHeight});
     review->window = window;
     target->reviewWindow = window;
     target->activeOffer = change.capture;
@@ -1717,6 +1735,7 @@ void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
     window.Activate();
   } catch (const std::exception&) {
     review->leaveForm(true);
+    target->toast(target->reviewFailed);
   }
 }
 
@@ -1754,15 +1773,17 @@ const Application application{
                   if (change.activate) showDesktop(target, app);
                   else if (change.engine) {
                     const auto& info = *change.engine;
-                    if (info.command == EngineCommand::status) target->inspecting = false;
-                    else {
+                    if (info.command == EngineCommand::status) {
+                      target->inspecting = false;
+                      if (info.error != target->engine->error) target->toast(info.error);
+                    } else {
                       target->operating = false;
-                      if (info.blocked && target->toast) target->toast(target->engineBlocked);
-                      if (!info.error.empty()) target->error = info.error;
+                      if (info.blocked) target->toast(target->engineBlocked);
+                      else target->toast(info.error);
                     }
                     target->engine = info;
                   } else if (change.captureExpired) {
-                    if (target->toast) target->toast(target->captureExpired);
+                    target->toast(target->captureExpired);
                   } else if (change.preferences) {
                     target->prefs = *change.preferences;
                     if (!target->loaded.Get() && target->page.Get() == DesktopPage::tasks) {
@@ -1774,14 +1795,14 @@ const Application application{
                       }
                     }
                     target->loaded = true;
-                  } else if (change.task) target->update(std::move(*change.task));
+                  } else if (change.task) target->update(std::move(*change.task), change.restored);
                   else if (change.forgotten) {
                     if (target->removing.Get() == change.forgotten) target->requestRemoval();
                     if (target->details.Get() == change.forgotten) target->details = 0;
                     target->rows.erase(change.forgotten);
                     target->summaries.erase(change.forgotten);
                     ++target->revision;
-                  } else if (change.removalFailed) target->error = target->removeError;
+                  } else if (change.removalFailed) target->toast(target->removeError);
                   else if (!change.proposed.empty()) {
                     if (change.fromSystem && !target->adding.Get() && !target->removing.Get() && !target->details.Get()) {
                       showDesktop(target, app);
@@ -1805,7 +1826,7 @@ const Application application{
                     if (target->activeOffer == change.capture && target->reviewWindow && target->reviewWindow->IsOpen())
                       target->reviewWindow->Close();
                   }
-                  else target->error = change.saveFailed ? target->saveError + " · " + change.error : change.error;
+                  else target->toast(change.saveFailed ? target->saveError + " · " + change.error : change.error);
                 });
               }, true, startup.downloads);
           auto activate = [show, model]([[maybe_unused]] const ApplicationActivation& activation) {
