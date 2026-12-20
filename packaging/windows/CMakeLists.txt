@@ -19,6 +19,7 @@ set(shell "${CMAKE_BINARY_DIR}/shell")
 configure_file("${ROOT}/assets/rivulo.ico" "${shell}/app.ico" COPYONLY)
 set(HUXERUI_WINDOWS_ICON "${shell}/app.ico")
 configure_file("${template}/app.rc.in" "${shell}/app.rc" @ONLY)
+configure_file("version.rc.in" "${shell}/version.rc" @ONLY)
 configure_file("${template}/app.manifest" "${shell}/app.manifest" @ONLY)
 configure_file("${template}/package/src/app.cpp" "${shell}/app.cpp" @ONLY)
 file(GLOB strings CONFIGURE_DEPENDS "${template}/package/resources/strings/*.properties")
@@ -29,6 +30,7 @@ endforeach()
 
 huxerui_add_windows_installer(rivulo_installer
     SOURCES "${template}/package/src/main.cpp" "${shell}/app.cpp" "${shell}/app.rc" "${shell}/app.manifest"
+            "${shell}/version.rc"
     RESOURCES "${shell}/resources"
     RESOURCE_NAMESPACE installer
     INTEGRATION_OUTPUT "${CMAKE_BINARY_DIR}/$<CONFIG>/installer.json")

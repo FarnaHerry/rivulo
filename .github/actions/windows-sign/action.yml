@@ -1,0 +1,36 @@
+name: Sign a Windows build stage
+description: Submit one allowlisted payload, verify it and build the next stage.
+inputs:
+  profile:
+    description: Signing stage (app, msi, burn or setup)
+    required: true
+  token:
+    description: SignPath submitter token
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: unsigned-${{ inputs.profile }}-${{ github.run_attempt }}
+        path: target/signing/request/${{ inputs.profile }}/
+        if-no-files-found: error
+        retention-days: 1
+    - uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+      with:
+        api-token: ${{ inputs.token }}
+        organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+        project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        artifact-configuration-slug: rivulo-${{ inputs.profile }}
+        github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+        parameters: |
+          version: "${{ env.RIVULO_VERSION }}"
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 1800
+        output-artifact-directory: target/signing/signed/${{ inputs.profile }}
+    - shell: pwsh
+      env:
+        PROFILE_NAME: ${{ inputs.profile }}
+      run: python -B scripts/sign_windows.py $env:PROFILE_NAME

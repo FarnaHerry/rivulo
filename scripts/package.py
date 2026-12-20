@@ -87,10 +87,27 @@ def verify(binary, gui=False):
             run(exe, cwd=cwd, env=env, timeout=45)
 
 
-def windows(tmp):
+SETUP_BUILD = ROOT / "target/windows-setup"
+SETUP_NAME = NAME + "-Setup.exe"
+
+
+def windows_prepare(tmp):
     folder = tmp / "Rivulo"
     stage(folder)
     copy(ROOT / "packaging/windows/WiX.txt", folder / "licenses/WiX.txt")
+    run("cmake", "-S", ROOT / "packaging/windows", "-B", SETUP_BUILD, "-A", "x64", f"-DRIVULO_VERSION={VERSION}")
+    run("cmake", "--build", SETUP_BUILD, "--config", "Release", "--target", "rivulo_installer", "--parallel", "4")
+    plan = json.loads((SETUP_BUILD / "Release/installer.json").read_text("utf8"))
+    run("cmake", "--install", SETUP_BUILD, "--config", "Release", "--component", plan["installComponent"],
+        "--prefix", tmp / "installer")
+    for source in ["Bundle.wxs", "Package.wxs"]:
+        if f'Version="{VERSION}"' not in (SETUP_BUILD / "shell" / source).read_text("utf8"):
+            raise ValueError("Installer version does not match mcpp.toml")
+    return plan
+
+
+def windows_msi(tmp, plan):
+    folder = tmp / "Rivulo"
     archive = DIST / (NAME + ".zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for file in folder.rglob("*"):
@@ -100,28 +117,27 @@ def windows(tmp):
         z.extractall(tmp / "zip")
     verify(tmp / "zip/Rivulo", True)
 
-    build = ROOT / "target/windows-setup"
-    run("cmake", "-S", ROOT / "packaging/windows", "-B", build, "-A", "x64", f"-DRIVULO_VERSION={VERSION}")
-    run("cmake", "--build", build, "--config", "Release", "--target", "rivulo_installer", "--parallel", "4")
-    plan = json.loads((build / "Release/installer.json").read_text("utf8"))
-    shell, wizard = build / "shell", tmp / "installer"
-    run("cmake", "--install", build, "--config", "Release", "--component", plan["installComponent"],
-        "--prefix", wizard)
-    for source in ["Bundle.wxs", "Package.wxs"]:
-        if f'Version="{VERSION}"' not in (shell / source).read_text("utf8"):
-            raise ValueError("Installer version does not match mcpp.toml")
     # Follow the HuxerUI CLI's WiX pipeline, using exactly the verified portable payload.
+    shell = SETUP_BUILD / "shell"
     run(plan["wix"], "build", shell / "Package.wxs", "-arch", "x64", "-bindpath", f"Application={folder}",
         "-bindpath", f"Project={shell}", "-out", tmp / "rivulo.msi", cwd=tmp)
+
+
+def windows_bundle(tmp, plan):
+    shell, wizard = SETUP_BUILD / "shell", tmp / "installer"
     payloads = tmp / "payloads.wxs"
     run("cmake", f"-DHUXERUI_WIX_PAYLOAD_DIRECTORY={wizard.as_posix()}",
         f"-DHUXERUI_WIX_PAYLOAD_EXECUTABLE={plan['installer']}",
         f"-DHUXERUI_WIX_PAYLOAD_OUTPUT={payloads.as_posix()}",
         "-P", ROOT / ".deps/HuxerUI/cmake/HuxerUIGenerateWixPayloads.cmake")
-    installer = DIST / (NAME + "-Setup.exe")
     run(plan["wix"], "build", shell / "Bundle.wxs", payloads, "-arch", "x64",
         "-bindpath", f"Installer={wizard}", "-bindpath", f"Package={tmp}", "-bindpath", f"Project={shell}",
-        "-out", tmp / installer.name, cwd=tmp)
+        "-out", tmp / SETUP_NAME, cwd=tmp)
+
+
+def windows_finish(tmp):
+    folder = tmp / "Rivulo"
+    installer = DIST / SETUP_NAME
     copy(tmp / installer.name, installer)
     if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
         installed = Path(os.environ["ProgramFiles"]) / "Rivulo"
@@ -141,6 +157,13 @@ def windows(tmp):
                     if file.is_file():
                         assert digest(file) == digest(installed / file.relative_to(folder))
         assert not (installed / PROGRAM).exists()
+
+
+def windows(tmp):
+    plan = windows_prepare(tmp)
+    windows_msi(tmp, plan)
+    windows_bundle(tmp, plan)
+    windows_finish(tmp)
 
 
 def macos(tmp):

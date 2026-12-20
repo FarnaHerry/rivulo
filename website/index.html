@@ -49,7 +49,7 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 <h1>下载 Rivulo</h1>
 <p>开源桌面下载器，内置 aria2-next。支持断点续传、批量管理和浏览器发送链接。</p>
 <nav class="meta"><a href="#extensions">浏览器扩展 ↓</a><a href="#linux">通过 Linux 软件源安装 ↓</a></nav></section>
-<section aria-label="直接下载">
+<section id="download" aria-label="直接下载">
 <div class="grid">
 @CARDS@
 </div>
@@ -57,6 +57,7 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 <a href="downloads/v@VERSION@/SHA256SUMS">SHA256SUMS</a>
 <a href="downloads/v@VERSION@/SHA256SUMS.asc">校验文件签名</a>
 <a href="https://github.com/FarnaHerry/rivulo/releases/tag/v@VERSION@">发行说明 ↗</a></div>
+<p>当前 Windows 版本未签名。项目计划申请 SignPath Foundation 的开源签名服务。<a href="https://github.com/FarnaHerry/rivulo/blob/main/docs/code-signing.md">Code signing policy ↗</a></p>
 </section>
 <section id="extensions">
 <h2>浏览器扩展</h2>
@@ -78,10 +79,10 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 <p>APT 系统执行 <code>sudo apt update &amp;&amp; sudo apt install rivulo</code>，DNF 系统执行 <code>sudo dnf install rivulo</code>。后续使用 <code>sudo apt upgrade</code> 或 <code>sudo dnf upgrade</code> 更新。</p>
 <p>运行 <code>sudo bash setup-repo.sh --uninstall</code> 移除软件源配置，保留已安装的软件和 RPM 密钥环。</p>
 </details>
-<p>Linux 需要 glibc 2.39+、GTK 4.14+、libepoxy 和 libsoup 3。上方为原始发行文件，DNF 软件源另提供签名 RPM。Windows 安装包未签名，macOS 使用临时签名且未公证。</p>
+<p>Linux 需要 glibc 2.39+、GTK 4.14+、libepoxy 和 libsoup 3。上方为原始发行文件，DNF 软件源另提供签名 RPM。macOS 使用临时签名且未公证。</p>
 </section>
 </main>
-<footer><span>Rivulo · MIT</span><a href="privacy.html">扩展隐私说明</a><a href="https://github.com/FarnaHerry/rivulo/blob/v@VERSION@/README.md">安装与扩展使用指南 ↗</a></footer>
+<footer><span>Rivulo · MIT</span><a href="privacy.html">桌面端与扩展隐私说明</a><a href="https://github.com/FarnaHerry/rivulo/blob/v@VERSION@/README.md">安装与扩展使用指南 ↗</a></footer>
 <script>
 const button = document.querySelector('button')
 const statusText = document.getElementById('status')

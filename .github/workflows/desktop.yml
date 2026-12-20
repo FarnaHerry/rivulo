@@ -96,6 +96,9 @@ jobs:
       - name: Verify desktop bundles
         if: runner.os != 'Linux'
         run: python scripts/package.py
+      - name: Verify signing inputs and rejection of unsigned files
+        if: runner.os == 'Windows'
+        run: python -B tests/windows_signing.py
       - name: Test the macOS app with its notification bundle
         if: runner.os == 'macOS'
         run: |

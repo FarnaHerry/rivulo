@@ -12,7 +12,7 @@ Rivulo 是一款开源桌面下载器，内置 aria2-next，支持断点续传�
 | macOS Apple Silicon | 解压 ZIP，将 `Rivulo.app` 拖入「应用程序」 |
 | Linux x86_64 | 通过 [APT 或 DNF](docs/user-guide.md#linux-软件源) 安装并更新，或下载 DEB、RPM、AppImage、tar.gz |
 
-Windows 版本未签名，macOS 版本未公证。系统要求、旧版升级和安装注意事项见[使用指南](docs/user-guide.md)。
+Windows 版本未签名，macOS 版本未公证。详见[使用指南](docs/user-guide.md)和 [Code signing policy](https://github.com/FarnaHerry/rivulo/blob/main/docs/code-signing.md)。
 
 ## 开始下载
 

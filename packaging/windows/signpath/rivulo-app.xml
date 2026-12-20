@@ -1,0 +1,13 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="rivulo.exe" product-name="rivulo" product-version="${version}" original-filename="rivulo.exe">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="rivulo-Installer.exe" product-name="Rivulo" product-version="${version}" original-filename="rivulo-Installer.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

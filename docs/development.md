@@ -51,6 +51,7 @@ python -B tests/extension_release.py
 [桌面工作流](../.github/workflows/desktop.yml) 列出各平台依赖和完整命令。每个平台使用仅含一个目标构建的干净目录。Windows 和 macOS 运行 `mcpp build --release`，Linux 运行 `mcpp build --release --sysroot path:/` 链接系统 GTK。然后运行 `python scripts/package.py`，产物位于 `target/dist/`。
 
 - Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。安装版和便携版使用同一套文件。
+  常规构建不签名。SignPath 获批后按 [Code signing policy](code-signing.md) 单独构建 Windows 签名包，发布说明附上政策链接。
 - Linux 同时生成两份离线扩展 ZIP。桌面端与扩展版本独立维护，详见[扩展发布指南](extension-stores.md#安装包和发布顺序)。
 - 仅升级引擎时执行 `python scripts/fetch_engine.py --update`，核对清单差异、实际版本并重新运行集成测试。每次发行都要提供对应的引擎源码、构建脚本和[第三方许可](../THIRD-PARTY-NOTICES.md)。
 

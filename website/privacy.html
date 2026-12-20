@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Rivulo · 扩展隐私说明 / Extension privacy</title>
+<title>Rivulo · 桌面端与扩展隐私说明 / Desktop and extension privacy</title>
 <style>
 :root{color-scheme:light dark;--accent:#0667c4;--line:#dae3ed;--ink:#13283e;--bg:#f8fbff}
 @media(prefers-color-scheme:dark){:root{--accent:#79ccff;--line:#354760;--ink:#e8f1fc;--bg:#0e1623}}
@@ -17,8 +17,13 @@ h1,h2{font-size:1.6rem;line-height:1.4}h3{font-size:1.1rem;margin:1.6rem 0 0}p{m
 <header><b>Rivulo</b><a href="#zh">简体中文</a><a href="#en">English</a></header>
 <main>
 <section id="zh">
-<h1>浏览器扩展隐私说明</h1>
-<p>更新于 2026 年 12 月 19 日。本说明适用于 Rivulo 桌面浏览器扩展及其与本机 Rivulo 的通信。</p>
+<h1>桌面端与浏览器扩展隐私说明</h1>
+<p>更新于 2026 年 12 月 20 日。</p>
+<h2>桌面端</h2>
+<p>Rivulo 在本机保存偏好、任务、下载地址、路径、进度和下载选项。链接和选项可能包含令牌或代理凭据。请勿公开状态目录或含敏感内容的日志。桌面端不向项目维护者发送使用统计。</p>
+<p>Rivulo 通过本机接口控制 aria2-next。下载时，引擎按任务和设置连接下载源、重定向目标、镜像或代理。BT 和 ED2K 功能可能连接跟踪服务器、分布式网络及其他用户，暴露网络地址、所请求的文件标识，并可能上传数据。暂停任务或退出程序可停止相关传输。点击查看更新会在浏览器中打开 GitHub。</p>
+<p>在任务列表中移除记录时默认保留本地下载。清除全部本机状态前，请先退出程序并备份所需记录。删除<a href="https://github.com/FarnaHerry/rivulo/blob/main/docs/user-guide.md#配置与任务记录">状态目录</a>会清除设置、任务数据库和引擎状态。下载文件及其旁边的 .aria2 断点文件需单独处理。</p>
+<h2>浏览器扩展</h2>
 <h3>何时使用哪些数据</h3>
 <p>手动发送时，扩展将你粘贴或在右键菜单中选择的 HTTP(S) 链接传给本机 Rivulo。开启自动接管后，网页脚本仅在普通点击时检查 HTTP(S) 顶层网页中的目标链接及下载属性，用于提前识别文件。扩展检查下载地址、来源、状态、类型、建议文件名和大小，以排除隐私窗口、不适用的下载和指定网站。符合条件的下载会在确认前将完整下载地址、建议文件名和已知大小发送到本机，必要时启动桌面端。地址可能含临时签名或令牌，请将敏感下载留在浏览器。</p>
 <p>点击「嗅探当前页」时，扩展在当前普通网页中查找文件链接、图片、音视频以及页面已加载的资源地址。即使自动接管关闭，这项手动操作仍可使用。扫描不会额外请求文件。结果临时显示在扩展面板，不写入存储。点击某一项的「下载」才将该项完整网址发给本机 Rivulo 确认。</p>
@@ -30,8 +35,13 @@ h1,h2{font-size:1.6rem;line-height:1.4}h3{font-size:1.1rem;margin:1.6rem 0 0}p{m
 <p>可关闭接管、跳过下一次、增删排除网站或撤销 Firefox 网站权限。点击「取消」、关窗、Esc 或确认超时会取消。点击「用浏览器下载」才会启动或恢复浏览器下载。若浏览器已创建任务，扩展会在接管或取消后按任务编号清理本次由它取消的下载记录，不清理其他历史或删除本地文件。移除扩展可清除其本地设置。桌面任务需在 Rivulo 中单独移除，默认保留已下载的文件。</p>
 </section>
 <section id="en" lang="en">
+<h2>Desktop and browser extension privacy policy</h2>
+<p>Updated December 20, 2026.</p>
+<h2>Desktop app</h2>
+<p>Rivulo stores preferences, tasks, URLs, paths, progress and download options locally. URLs and options can contain tokens or proxy credentials. Keep the state directory and sensitive logs private. The desktop app does not send usage analytics to the maintainers.</p>
+<p>Rivulo controls aria2-next locally. The engine connects to download sources, redirects, mirrors and proxies as directed by tasks and settings. BitTorrent and ED2K may contact trackers, distributed networks and peers, disclose your network address and file identifiers, and upload data. Pause tasks or exit to stop the transfers. Checking for updates opens GitHub in your browser.</p>
+<p>Removing a task keeps downloaded files by default. To clear all local state, quit the app and back up any records you need. Deleting the <a href="https://github.com/FarnaHerry/rivulo/blob/main/docs/user-guide.md#配置与任务记录">state directory</a> removes settings, task history and engine state. Manage downloads and adjacent .aria2 resume files separately.</p>
 <h2>Browser extension privacy policy</h2>
-<p>Updated December 19, 2026. This policy covers the Rivulo desktop browser extension and its communication with the local Rivulo app.</p>
 <h3>Data and purpose</h3>
 <p>Manual sending passes the HTTP(S) link you paste or choose from the context menu to Rivulo on this computer. When automatic capture is enabled, a script on top-level HTTP(S) pages checks the target link and download attribute on ordinary clicks to identify file links before a request starts. The extension checks download URLs, sources, state, type, suggested names and sizes to filter out private, excluded and unsupported downloads. For eligible requests it sends the complete download URL, suggested filename and known size to the local app before confirmation and may start that app. URLs can contain temporary signatures or tokens. Keep sensitive downloads in your browser.</p>
 <p>Scan page checks file links, images, media elements and already loaded resource URLs in the current regular tab only when you request it, even with automatic capture off. Scanning does not fetch files. Results stay in the popup and are not saved. Choosing Download sends only the selected full URL to the local Rivulo app for confirmation.</p>
