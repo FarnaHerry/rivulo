@@ -57,7 +57,8 @@ def stage(folder):
         shutil.copytree(output / "rivulo.resources", binary / "rivulo.resources")
     for dll in output.glob("*.dll"):
         copy(dll, binary / dll.name)
-    for doc in ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md"):
+    for doc in ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md",
+                "docs/user-guide.md", "docs/browser-extension.md", "docs/cli.md"):
         copy(ROOT / doc, docs / doc)
     shutil.copytree(ROOT / "packaging/licenses", docs / "licenses")
     copy(ROOT / ".deps/HuxerUI/LICENSE", docs / "licenses/HuxerUI.txt")

@@ -8,7 +8,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 ## 基础检查
 
 - 从仓库根核对 [mcpp.toml](../../mcpp.toml) 和 `mcpp --version`，执行[最低验证命令](../../AGENTS.md#最低验证命令)。用 `git status --short` 检查未跟踪文件，`git diff --check` 不覆盖它们。
-- 新依赖在 README 写明来源和相对路径，用干净检出验证。构建不得依赖相邻仓库、本机绝对路径或旧的 `target/`、`.mcpp/` 缓存。
+- 新依赖在[开发文档](../../docs/development.md)写明来源和相对路径，用干净检出验证。构建不得依赖相邻仓库、本机绝对路径或旧的 `target/`、`.mcpp/` 缓存。
 - 涉及测试时执行 `mcpp test`。以下 Python 和 Node 测试需单独运行。使用隔离目录和可控测试源，不改个人下载目录、默认应用、注册表或浏览器配置。报告失败和跳过的用例。
 
 ## 核心与存储回归
