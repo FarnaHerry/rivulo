@@ -36,6 +36,7 @@ mcpp run
 ## 测试
 
 ```sh
+mcpp test
 mcpp run -- engine
 python tests/engine_smoke.py
 node tests/extension.cjs

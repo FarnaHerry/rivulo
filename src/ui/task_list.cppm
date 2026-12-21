@@ -1,0 +1,158 @@
+export module rivulo.task_list;
+import std;
+import huxerui;
+import rivulo.download_service;
+
+export namespace rivulo::ui {
+using Id = std::uint64_t;
+using Status = rivulo::State;
+
+std::string filename(const Download& task) {
+  auto name = task.path.filename().u8string();
+  return {name.begin(), name.end()};
+}
+
+enum class SortField { added, name, size };
+
+struct SortOrder {
+  SortField field = SortField::added;
+  bool descending = true;
+  bool operator==(const SortOrder&) const = default;
+};
+
+// One set of counters serves navigation, batch commands, engine status and restart checks.
+struct TaskCounts {
+  std::array<int, static_cast<std::size_t>(Status::removed) + 1> states{};
+
+  void transition(std::optional<Status> before, std::optional<Status> after) {
+    if (before) --states[static_cast<std::size_t>(*before)];
+    if (after) ++states[static_cast<std::size_t>(*after)];
+  }
+
+  int operator[](Status status) const { return states[static_cast<std::size_t>(status)]; }
+  int total() const { return std::accumulate(states.begin(), states.end(), 0); }
+  int active() const { return (*this)[Status::queued] + (*this)[Status::downloading] + (*this)[Status::paused]; }
+  bool can(Action action) const {
+    for (std::size_t i = 0; i < states.size(); ++i)
+      if (states[i] && acceptsBatch(action, static_cast<Status>(i))) return true;
+    return false;
+  }
+  bool operator==(const TaskCounts&) const = default;
+};
+
+// Immutable, infrequently changing data. Never give a worker a UI State or a download URL.
+struct TaskInfo {
+  explicit TaskInfo(const Download& row)
+      : id(row.id), status(row.status.state), size(row.status.total), path(row.path),
+        name(filename(row)), sortName(name), active(row.active()), known(row.knownOutput()),
+        torrent(isTorrent(row.url)), hasLink(!row.url.empty()) {
+    for (char& ch : sortName) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+  }
+
+  Id id;
+  Status status;
+  std::uint64_t size;
+  std::filesystem::path path;
+  std::string name, sortName;
+  bool active, known, torrent, hasLink;
+
+  bool matches(int filter) const {
+    return !filter || (filter == 1 ? active : status == Status::complete);
+  }
+};
+
+using InfoPtr = std::shared_ptr<const TaskInfo>;
+using VisibleIds = std::shared_ptr<const std::vector<Id>>;
+
+struct TaskItem {
+  huxerui::State<InfoPtr> info;
+  huxerui::State<Download> live;
+};
+
+struct TaskList {
+  // Descending SQLite IDs give the default order and a stable tie-break for other sorts.
+  std::map<Id, TaskItem, std::greater<>> rows;
+  huxerui::State<TaskCounts> counts{TaskCounts{}};
+  huxerui::State<std::uint64_t> rate{0};
+  huxerui::State<int> filter{0};
+  huxerui::State<huxerui::TextEditingValue> query{huxerui::TextEditingValue{}};
+  huxerui::State<SortOrder> order{SortOrder{}};
+  huxerui::State<unsigned> revision{0};
+  huxerui::State<VisibleIds> visible{VisibleIds{}};
+
+  void search(huxerui::TextEditingValue value) {
+    if (query->text != value.text) ++revision;
+    query = std::move(value);
+  }
+
+  void update(Download row) {
+    const auto id = row.id;
+    auto it = rows.find(id);
+    if (it == rows.end()) {
+      adjust({}, row.status.state);
+      rate += row.status.speed;
+      rows.emplace(id, TaskItem{huxerui::State<InfoPtr>(std::make_shared<TaskInfo>(row)),
+                                huxerui::State<Download>(std::move(row))});
+      ++revision;
+      return;
+    }
+    auto& item = it->second;
+    const auto& previous = item.live.Get();
+    rate = rate.Get() - previous.status.speed + row.status.speed;
+    if (previous.status.state != row.status.state || previous.status.total != row.status.total ||
+        previous.path != row.path || previous.torrentResolved != row.torrentResolved || previous.url != row.url) {
+      adjust(previous.status.state, row.status.state);
+      const auto& old = *item.info.Get();
+      auto next = std::make_shared<TaskInfo>(row);
+      if (old.matches(filter) != next->matches(filter) ||
+          (old.name != next->name && (!query->text.empty() || order->field == SortField::name)) ||
+          (old.size != next->size && order->field == SortField::size)) ++revision;
+      item.info = std::move(next);
+    }
+    item.live = std::move(row);
+  }
+
+  void forget(Id id) {
+    auto it = rows.find(id);
+    if (it == rows.end()) return;
+    adjust(it->second.info.Get()->status, {});
+    rate -= it->second.live->status.speed;
+    rows.erase(it);
+    ++revision;
+  }
+
+  // Capture once per committed change, including a burst of restored history.
+  std::vector<InfoPtr> snapshot() const {
+    std::vector<InfoPtr> result;
+    result.reserve(rows.size());
+    for (const auto& [id, item] : rows) result.push_back(item.info.Get());
+    return result;
+  }
+
+  static VisibleIds select(std::vector<InfoPtr> items, int group, const std::string& text, SortOrder sort) {
+    std::erase_if(items, [&](const InfoPtr& item) {
+      return !item->matches(group) || !item->name.contains(text);
+    });
+    if (sort.field == SortField::added) {
+      if (!sort.descending) std::ranges::reverse(items);
+    } else {
+      std::stable_sort(items.begin(), items.end(), [&](const InfoPtr& a, const InfoPtr& b) {
+        if (sort.field == SortField::name)
+          return sort.descending ? a->sortName > b->sortName : a->sortName < b->sortName;
+        if (!a->size || !b->size) return a->size && !b->size;
+        return sort.descending ? a->size > b->size : a->size < b->size;
+      });
+    }
+    auto ids = std::make_shared<std::vector<Id>>();
+    ids->reserve(items.size());
+    for (const auto& item : items) ids->push_back(item->id);
+    return ids;
+  }
+
+private:
+  void adjust(std::optional<Status> before, std::optional<Status> after) {
+    if (before == after) return;
+    counts.Update([&](TaskCounts& value) { value.transition(before, after); });
+  }
+};
+}

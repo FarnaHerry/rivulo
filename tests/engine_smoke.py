@@ -243,6 +243,21 @@ class EngineTest(unittest.TestCase):
         subprocess.run([EXE], cwd=ROOT, env=env, check=True, timeout=25)
 
     @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
+    def test_desktop_task_history(self):
+        root = self.dest.parent / "history-state"
+        root.mkdir()
+        db = root / "rivulo.db"
+        rows = [(i, json.dumps(dict(url=self.base + "/fixture", path=str(root / f"archive-{i:04}.zip"),
+                                   gid="", state=3, completed=i, total=i, error="", options={})))
+                for i in range(1, 1201)]
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL)")
+            conn.executemany("INSERT INTO tasks VALUES(?,?)", rows)
+        self.desktop(root, "tasks")
+        with closing(sqlite3.connect(db)) as conn:
+            self.assertEqual(conn.execute("SELECT id, payload FROM tasks ORDER BY id").fetchall(), rows)
+
+    @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
     def test_desktop_preferences_upgrade(self):
         root = self.dest.parent / "old-state"
         root.mkdir()

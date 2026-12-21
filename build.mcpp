@@ -11,6 +11,7 @@ int main() {
     mcpp::cxxflag(("-DRIVULO_UPDATE_KEY=" + key).c_str());
     mcpp::rerun_if_changed("src/ui/app.cppm");
     mcpp::rerun_if_changed("src/ui/art.cppm");
+    mcpp::rerun_if_changed("src/ui/task_card.cppm");
     mcpp::rerun_if_changed("resources/images/rivulo.png");
     mcpp::rerun_if_changed("resources/images/chrome.png");
     mcpp::rerun_if_changed("resources/images/edge.png");
