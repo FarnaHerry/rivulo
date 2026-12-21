@@ -1,7 +1,14 @@
+import std;
 import mcpp;
 import huxerui.rules;
 
 int main() {
+    mcpp::cxxflag(("-DRIVULO_VERSION=" + std::string(mcpp::package_version())).c_str());
+    mcpp::rerun_if_changed("packaging/update-key.txt");
+    std::string key;
+    std::ifstream(std::string(mcpp::manifest_dir()) + "/packaging/update-key.txt") >> key;
+    if (key.size() != 44) return 1;
+    mcpp::cxxflag(("-DRIVULO_UPDATE_KEY=" + key).c_str());
     mcpp::rerun_if_changed("src/ui/app.cppm");
     mcpp::rerun_if_changed("src/ui/art.cppm");
     mcpp::rerun_if_changed("resources/images/rivulo.png");

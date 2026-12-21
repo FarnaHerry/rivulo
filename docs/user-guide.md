@@ -6,7 +6,12 @@
 
 从[下载页](https://farnaherry.github.io/rivulo/)或 [GitHub Releases](https://github.com/FarnaHerry/rivulo/releases/latest) 获取对应平台的文件，可用同一版本的 `SHA256SUMS` 校验。安装包和便携版都已包含 aria2-next。
 
-「设置 → 关于 → 查看更新」会打开最新发行页。手动升级前先从托盘退出 Rivulo，再运行安装程序或替换整个便携版目录，保留[状态目录](#配置与任务记录)和下载文件。
+0.1.5 及更早版本的「查看更新」只会打开发行页，首次升级需手动安装。手动升级前先从托盘退出 Rivulo，再运行安装程序或替换整个便携版目录，保留[状态目录](#配置与任务记录)和下载文件。
+
+新版默认在启动时向 Rivulo 的 GitHub Pages 查询稳定版清单。可在「设置 → 关于」关闭自动检查，也可随时点击「检查更新」。自动检查不会自行下载安装包。
+
+- Windows 安装版、可写的 macOS 应用和 Linux AppImage 可点击「下载更新」。Rivulo 会核对 SHA-256 和 Ed25519 签名。校验成功后，暂停下载中及排队的任务，关闭下载弹窗，点击「安装并重启」。Windows 可能要求管理员确认。重启后按需继续已暂停的任务。
+- Windows 便携版和 Linux 压缩包可从新版本页面下载替换。DEB、RPM 请使用系统包管理器升级。桌面自更新不会替换浏览器中的扩展。
 
 ### Windows
 

@@ -25,6 +25,7 @@ id = "io.github.farnaherry.rivulo"
 
 [dependencies]
 huxerui = { path = ".deps/HuxerUI" }
+Lib-DesktopUpdater = { path = ".deps/Lib-DesktopUpdater" }
 
 [targets.rivulo]
 kind = "bin"

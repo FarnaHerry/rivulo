@@ -38,6 +38,16 @@ jobs:
           unset SIGNING_KEY
           python3 scripts/publish_pages.py _site
           bash -n _site/setup-repo.sh
+      - name: Sign native desktop updates
+        env:
+          UPDATE_KEY: ${{ secrets.RIVULO_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          unset UPDATE_KEY
+          python3 -B scripts/sign_updates.py _site "$key"
       - name: Check the signed APT index with a separate package cache
         run: |
           set -eu

@@ -450,7 +450,7 @@ export bool associate(const fs::path& program, std::size_t index) try {
 #endif
 
 export constexpr std::array projects{"FarnaHerry/rivulo", "AnInsomniacy/aria2-next",
-                                     "mcpp-community/mcpp", "FarnaHerry/HuxerUI"};
+                                     "mcpp-community/mcpp", "HuxerUI/HuxerUI"};
 
 export bool projectPage(std::size_t index) {
     auto url = std::string("https://github.com/") +

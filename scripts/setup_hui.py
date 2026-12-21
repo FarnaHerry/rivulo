@@ -2,29 +2,52 @@
 from pathlib import Path
 import subprocess
 
-REV = "f867c9ee0a9ad258d9c58a02c3fadd557a5ac1a2"
-REMOTE = "https://github.com/FarnaHerry/HuxerUI.git"
+REV = "0c263e509c9ebdf51222174e546b08bf674c5c0b"  # v0.8.0
+UPDATER = "3ea94ff55c507e5bb4f879452f1226c7b6d08f8b"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".deps" / "HuxerUI"
 
 
-def git(*args):
-    subprocess.run(["git", "-C", DEST, *args], check=True)
+def checkout(name, rev):
+    dest = ROOT / ".deps" / name
+
+    def git(*args):
+        subprocess.run(["git", "-C", dest, *args], check=True)
+
+    if not dest.exists():
+        dest.mkdir(parents=True)
+        git("init", "-q")
+    if not (dest / ".git").is_dir():
+        raise SystemExit(f"Not a git checkout: {dest}")
+    sibling = ROOT.parent / name
+    if (sibling / ".git").exists():
+        if subprocess.run(["git", "-C", sibling, "cat-file", "-e", rev], stderr=subprocess.DEVNULL).returncode == 0:
+            git("fetch", "-q", "--no-tags", sibling.as_uri(), rev)
+    if subprocess.run(["git", "-C", dest, "cat-file", "-e", rev], stderr=subprocess.DEVNULL).returncode:
+        git("fetch", "--depth=1", f"https://github.com/HuxerUI/{name}.git", rev)
+    head = subprocess.run(["git", "-C", dest, "rev-parse", "--verify", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    if head and head != rev:
+        git("stash", "push", "-q", "-m", "Preserve local dependency patches before upgrade")
+    git("checkout", "-q", "--detach", rev)
+    return dest
 
 
 def main():
-    if not DEST.exists():
-        DEST.mkdir(parents=True)
-        git("init", "-q")
-    if not (DEST / ".git").is_dir():
-        raise SystemExit(f"Not a git checkout: {DEST}")
-    sibling = ROOT.parent / "HuxerUI"
-    if (sibling / ".git").exists():
-        if subprocess.run(["git", "-C", sibling, "cat-file", "-e", REV]).returncode == 0:
-            git("fetch", "-q", "--no-tags", sibling.as_uri(), REV)
-    if subprocess.run(["git", "-C", DEST, "cat-file", "-e", REV], stderr=subprocess.DEVNULL).returncode:
-        git("fetch", "--depth=1", REMOTE, REV)
-    git("checkout", "-q", "--detach", REV)
+    checkout("HuxerUI", REV)
+    updater = checkout("Lib-DesktopUpdater", UPDATER)
+    # Native WiX, ditto and AppImage handoffs don't use Lib-Archive. Reject
+    # generic archive installs instead of shipping the optional extractor.
+    manifest = updater / "mcpp.toml"
+    text = subprocess.check_output(["git", "-C", updater, "show", "HEAD:mcpp.toml"], text=True)
+    text = (text[:text.index("[dependencies]")] + '[dependencies]\nhuxerui = { path = "../HuxerUI" }\n\n'
+            + text[text.index("[targets."):])
+    if text != manifest.read_text("utf8"):
+        manifest.write_text(text, encoding="utf8", newline="\n")
+    extractor = updater / "src/archive_extract.cpp"
+    native_only = (ROOT / "packaging/native_only.cpp").read_text("utf8")
+    if native_only != extractor.read_text("utf8"):
+        extractor.write_text(native_only, encoding="utf8", newline="\n")
     # mcpp embeds [resources].icon as RT_GROUP_ICON 1. HUI uses this ID for
     # both the taskbar window and the UI window, at the system's icon sizes.
     framework = DEST / "mcpp.toml"

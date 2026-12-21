@@ -236,10 +236,10 @@ class EngineTest(unittest.TestCase):
         self.assertRegex(output, r"(?s)downloading [1-9]\d*/.*paused .*complete ")
         self.verify_file()
 
-    def desktop(self, root):
+    def desktop(self, root, page="settings"):
         if sys.platform == "darwin" and not any(p.suffix == ".app" for p in EXE.parents):
             self.skipTest("macOS notifications require Rivulo.app/Contents/MacOS/rivulo")
-        env = dict(os.environ, RIVULO_STATE_DIR=str(root), RIVULO_UI_SMOKE="settings")
+        env = dict(os.environ, RIVULO_STATE_DIR=str(root), RIVULO_UI_SMOKE=page)
         subprocess.run([EXE], cwd=ROOT, env=env, check=True, timeout=25)
 
     @unittest.skipIf(sys.platform.startswith("linux") and not os.getenv("DISPLAY"), "needs Xvfb or desktop")
@@ -287,6 +287,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(default["version"], 1)
         self.assertEqual(default["behavior"]["homePage"], "all")
         self.assertTrue(default["behavior"]["closeToTray"])
+        self.assertTrue(default["behavior"]["checkUpdates"])
         self.assertNotIn("minimizeToTray", default["behavior"])
         self.assertEqual(default["download"]["connectionsPerDownload"], 64)
         self.assertEqual(default["bittorrent"]["seedMinutes"], -1)
@@ -296,6 +297,10 @@ class EngineTest(unittest.TestCase):
                                                portMapping=True, previewPriority=False))
         with closing(sqlite3.connect(root / "rivulo.db")) as conn:
             self.assertFalse(conn.execute("PRAGMA table_info(preferences)").fetchall())
+        settings.write_bytes(b'{"behavior":{"checkUpdates":false}}')
+        self.desktop(root, "about")
+        self.assertFalse(json.loads(settings.read_bytes())["behavior"]["checkUpdates"])
+        self.assertFalse((root / "updates").exists())
         for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}', b'{"behavior":{"homePage":"other"}}',
                         b'{"bittorrent":{"seedMinutes":-2}}', b'{"ed2k":{"uploadSlots":0}}']:
             settings.write_bytes(invalid)

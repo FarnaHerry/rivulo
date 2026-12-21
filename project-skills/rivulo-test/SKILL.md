@@ -41,6 +41,8 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 
 ## 发行验证
 
+- 使用 OpenSSL 3 运行 `python -B tests/updates.py`。Pages 用独立的 `RIVULO_UPDATE_SIGNING_KEY` 为 Windows Setup、macOS 应用 ZIP 和 AppImage 生成签名，按[桌面更新签名](../../docs/development.md#桌面更新签名)核对公钥和线上清单。
+
 - 打包及 Pages 脚本使用 Python 3.11+。桌面版本核对 [mcpp.toml](../../mcpp.toml)、关于页和 MCP。按 [Desktop 工作流](../../.github/workflows/desktop.yml) 在各目标系统构建并执行 `python scripts/package.py`。从发行目录外启动，检查引擎、扩展和窗口生命周期。
 - Windows 使用 [HuxerUI 安装向导](../../packaging/windows/CMakeLists.txt)，保留项目 ID 和升级 GUID。仅在 GitHub 托管的临时运行器静默安装、核对 ZIP 内容、启动和卸载。
 - 变更 Windows 打包时核对[签名策略](../../docs/code-signing.md)。普通打包后运行 `python -B tests/windows_signing.py` 检查 XML、WiX 引擎和未签名文件拒绝流程。正式签名须单独审批。

@@ -17,7 +17,7 @@ mcpp build
 mcpp run
 ```
 
-- [setup_hui.py](../scripts/setup_hui.py) 将固定提交检出到 `.deps/HuxerUI`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，Windows 安装向导由 HuxerUI 的 CMake 安装器单独构建。
+- [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.8.0 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
 
@@ -50,7 +50,7 @@ python -B tests/extension_release.py
 
 [桌面工作流](../.github/workflows/desktop.yml) 列出各平台依赖和完整命令。每个平台使用仅含一个目标构建的干净目录。Windows 和 macOS 运行 `mcpp build --release`，Linux 运行 `mcpp build --release --sysroot path:/` 链接系统 GTK。然后运行 `python scripts/package.py`，产物位于 `target/dist/`。
 
-- Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。安装版和便携版使用同一套文件。
+- Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。仅 MSI 额外包含 `rivulo.msi-install` 标记，防止便携版启动安装器。
   常规构建不签名。SignPath 获批后按 [Code signing policy](code-signing.md) 单独构建 Windows 签名包，发布说明附上政策链接。
 - Linux 同时生成两份离线扩展 ZIP。桌面端与扩展版本独立维护，详见[扩展发布指南](extension-stores.md#安装包和发布顺序)。
 - 仅升级引擎时执行 `python scripts/fetch_engine.py --update`，核对清单差异、实际版本并重新运行集成测试。每次发行都要提供对应的引擎源码、构建脚本和[第三方许可](../THIRD-PARTY-NOTICES.md)。
@@ -58,3 +58,9 @@ python -B tests/extension_release.py
 正式发布前，核对构建提交，将各平台安装包、便携包、扩展、引擎源码包和 `SHA256SUMS` 上传到 Release 草稿，逐项核对校验值。
 
 [Pages 工作流](../.github/workflows/pages.yml) 从最新正式版生成下载页和签名软件源。签名使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[仓库公钥](../packaging/rivulo.asc)。若自动发布未触发该工作流，可从 main 手动运行。部署后检查下载链接、校验清单及 APT、DNF 签名。
+
+### 桌面更新签名
+
+Pages 在校验正式版附件后用 [sign_updates.py](../scripts/sign_updates.py) 生成 [update-manifest.json](https://farnaherry.github.io/rivulo/update-manifest.json)。OpenSSL 3 使用独立的 Ed25519 私钥（Actions Secret `RIVULO_UPDATE_SIGNING_KEY`，PEM 格式）签署版本、平台、架构、包格式、摘要和字节数。公钥不匹配或校验失败会阻止部署。可运行 `python -B tests/updates.py` 用临时密钥验证流程。
+
+[客户端](../src/ui/updates.cppm) 从 mcpp 读取版本并固定[更新公钥](../packaging/update-key.txt)。仅访问项目 Pages 主机，拒绝降级。轮换密钥前须先发布同时信任新旧公钥的过渡版本。此签名独立于 Windows Authenticode、macOS 公证和 Linux 软件源签名。

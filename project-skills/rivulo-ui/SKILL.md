@@ -13,6 +13,8 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 
 ## 窗口与生命周期
 
+- 「关于」页通过 [updates.cppm](../../src/ui/updates.cppm) 调用 DesktopUpdater。使用应用级任务，自动检查遵守偏好并跳过 UI 冒烟模式。下载和安装分别确认，交接前复查活动任务、排队任务和下载弹窗。便携版和包管理器安装不原地替换。
+
 - 使用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。Linux 在 GTK 初始化前设置程序名 `rivulo`，与窗口图标名、[桌面启动项](../../packaging/rivulo.desktop)及 hicolor 图标保持一致。
 - 系统最小化保留任务栏入口。仅主窗口关闭时按 `closeToTray` 收至可用托盘，否则退出。普通模式隐藏窗口，轻量模式释放窗口并在唤回时重建。托盘、通知、队列和草稿由应用保留。
 - 用 `UseApplicationTaskScope` 将队列变化投递到 UI 线程。页面轮询用 `UseTaskScope`，引擎监控仅在前台且页面可见时查询，离开时取消。组合与绘制只读取已有状态。

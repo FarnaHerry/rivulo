@@ -2,6 +2,7 @@ export module rivulo.ui;
 
 import std;
 import huxerui;
+import rivulo.updates;
 import rivulo.download_service;
 import rivulo.art;
 import app.resources;
@@ -58,6 +59,7 @@ struct Startup {
   fs::path program;
   desktop::Browser browser;
   bool background = false;
+  bool packaged = false;
 };
 Startup startup;
 std::unique_ptr<DownloadService> service;
@@ -84,6 +86,7 @@ struct SortOrder {
 };
 
 struct Model {
+  updates::Session updates;
   Draft draft;
   huxerui::State<std::size_t> browser{static_cast<std::size_t>(startup.browser)};
   huxerui::State<desktop::Installation> installation{desktop::Installation{}};
@@ -1138,6 +1141,67 @@ View DownloadSettings(ModelPtr model) {
   }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+bool updateBlocked(const Model& model) {
+  return model.quitting || model.adding.Get() || model.reviewWindow ||
+         std::ranges::any_of(model.summaries, [](const auto& entry) {
+           return entry.second.status == Status::downloading || entry.second.status == Status::queued;
+         });
+}
+
+[[huxerui::composable]]
+View UpdateSettings(ModelPtr model, std::function<void()> releases) {
+  using enum updates::Phase;
+  const auto& c = UseTheme().colors;
+  auto scope = UseApplicationTaskScope();
+  auto& session = model->updates;
+  auto phase = session.phase.Get();
+  const bool busy = phase == checking || phase == downloading || phase == installing;
+  const auto checkFailed = UseString(msg::updateCheckFailed);
+  const auto downloadFailed = UseString(msg::updateDownloadFailed);
+  const auto blocked = UseString(msg::updateBlocked);
+  const auto installFailed = UseString(msg::updateInstallFailed);
+  auto action = UseString(phase == checking ? msg::updateChecking : phase == available
+      ? (session.native ? msg::updateDownload : msg::updateReleases) : phase == ready ? msg::updateInstall
+      : phase == installing ? msg::installing : phase == downloading ? msg::updateDownloading : msg::update);
+  if (phase == downloading) action += " " + std::to_string(session.percent.Get()) + "%";
+  auto perform = [=] {
+    if (busy || model->updates.phase.Get() != phase) return;
+    if (phase == available && !model->updates.native) return releases();
+    scope.Launch([=]() -> Task<void> {
+      auto& update = model->updates;
+      if (phase != update.phase.Get()) co_return;
+      if (phase == ready) {
+        if (updateBlocked(*model)) {
+          model->toast(blocked);
+          co_return;
+        }
+        if (!(co_await update.apply([model] { return !updateBlocked(*model); })))
+          model->toast(update.phase.Get() == ready ? blocked : installFailed);
+      } else if (phase == available) {
+        if (!(co_await update.download())) model->toast(downloadFailed);
+      } else if (!(co_await update.check())) model->toast(checkFailed);
+    });
+  };
+  auto label = std::string(updates::version);
+  if (session.release) label += "  →  " + session.release->version.ToString();
+  else label += phase == current ? "  ·  " + UseString(msg::updateCurrent) : "  ·  MIT";
+  return Column {
+    Row {
+      Image(icon).With(Frame{32, 32}),
+      Text(label).With(FontSize(13), Foreground(c.on_surface_variant), Grow()),
+      Button(action).With(Enabled(!busy)).OnClick(perform),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+    session.native ? View{} : View(Text(UseString(session.managed ? msg::updateManaged : msg::updateManual))
+        .With(FontSize(12), Foreground(c.on_surface_variant))),
+    Row {
+      Text(UseString(msg::updateStartup)).With(FontSize(14), Grow()),
+      Switch(model->prefs->checkUpdates).OnChanged([model](bool on) {
+        model->change([on](Preferences& p) { p.checkUpdates = on; });
+      }),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+  }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
 [[huxerui::composable]]
 View AboutSettings(ModelPtr model) {
   const auto& c = UseTheme().colors;
@@ -1166,12 +1230,7 @@ View AboutSettings(ModelPtr model) {
   };
   return panel(UseString(msg::about), Glyph::window, Column {
         Text(UseString(msg::aboutText)).With(FontSize(14)),
-        Row {
-          Image(icon).With(Frame{32, 32}),
-          Text("0.1.5   ·   MIT").With(FontSize(13), Foreground(c.on_surface_variant)),
-          Spacer(),
-          Button(UseString(msg::update)).OnClick([openPage] { openPage(desktop::projects.size()); }),
-        }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+        UpdateSettings(model, [openPage] { openPage(desktop::projects.size()); }),
         rule(c),
         project("Rivulo", 0),
         project("aria2-next", 1),
@@ -1591,6 +1650,19 @@ View Desktop(ModelPtr model) {
   auto captureExpired = UseString(msg::captureExpired);
   auto reviewFailed = UseString(msg::reviewFailed);
   auto blocked = UseString(msg::engineBlocked);
+  const auto updateFound = UseString(msg::updateFound);
+  const bool loaded = model->loaded.Get();
+  Lifecycle([=] {
+    if (!loaded || model->updates.initialized || std::getenv("RIVULO_UI_SMOKE")) return;
+    model->updates.initialized = true;
+    scope.Launch([model, updateFound]() -> Task<void> {
+      auto& update = model->updates;
+      co_await update.confirmStartup();
+      if (model->prefs->checkUpdates && update.phase.Get() == updates::Phase::idle &&
+          (co_await update.check()) && update.release)
+        model->toast(updateFound + " " + update.release->version.ToString());
+    });
+  }, loaded);
   Lifecycle([=] {
     model->saveError = saveError;
     model->removeError = removeError;
@@ -1752,10 +1824,12 @@ const Application application{
         .show_debug_overlay = false,
         .quit_on_last_window_closed = false,
         .application_hooks = {[](ApplicationContext& context) {
+          updates::install(context, startup.root);
 #ifdef __linux__
           desktop::installWindowIcon(startup.program);
 #endif
           auto model = std::make_shared<Model>();
+          model->updates.bind(startup.packaged);
           context.Provide(model);
           auto app = UseApplication();
           auto tray = app.SystemTray();
@@ -1765,6 +1839,10 @@ const Application application{
           auto scope = UseApplicationTaskScope();
           if (auto smoke = std::getenv("RIVULO_UI_SMOKE")) {
             if (std::string_view(smoke) == "settings") model->page = DesktopPage::settings;
+            if (std::string_view(smoke) == "about") {
+              model->page = DesktopPage::settings;
+              model->settingsPage = SettingsPage::about;
+            }
             if (std::string_view(smoke) == "monitor") model->page = DesktopPage::monitor;
             scope.Launch([app]() -> Task<void> {
               co_await Delay(std::chrono::milliseconds(1800));
@@ -1858,7 +1936,7 @@ const Application application{
 };
 
 export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, const fs::path& program, bool background = false) {
-  startup = {exe, root, downloads, program, desktop::preferredBrowser(), background};
+  startup = {exe, root, downloads, program, desktop::preferredBrowser(), background, updates::packaged(program)};
   int code = RunApplication();
   service.reset();
   return code;

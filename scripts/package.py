@@ -62,6 +62,7 @@ def stage(folder):
         copy(ROOT / doc, docs / doc)
     shutil.copytree(ROOT / "packaging/licenses", docs / "licenses")
     copy(ROOT / ".deps/HuxerUI/LICENSE", docs / "licenses/HuxerUI.txt")
+    copy(ROOT / ".deps/Lib-DesktopUpdater/LICENSE", docs / "licenses/Lib-DesktopUpdater.txt")
     copy(ROOT / "engines/checksums.sha256", docs / "licenses/engine.sha256")
     return binary
 
@@ -117,7 +118,8 @@ def windows_msi(tmp, plan):
         z.extractall(tmp / "zip")
     verify(tmp / "zip/Rivulo", True)
 
-    # Follow the HuxerUI CLI's WiX pipeline, using exactly the verified portable payload.
+    # Only MSI owns this marker. A portable ZIP must never launch an in-place MSI upgrade.
+    (folder / "rivulo.msi-install").write_text(VERSION, encoding="ascii")
     shell = SETUP_BUILD / "shell"
     run(plan["wix"], "build", shell / "Package.wxs", "-arch", "x64", "-bindpath", f"Application={folder}",
         "-bindpath", f"Project={shell}", "-out", tmp / "rivulo.msi", cwd=tmp)

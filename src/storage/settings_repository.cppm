@@ -38,6 +38,7 @@ export struct Preferences {
     int ed2kUploads = EngineLimits{}.ed2kUploads;
     bool ed2kPortMapping = EngineLimits{}.ed2kPortMapping;
     bool ed2kPreview = false;
+    bool checkUpdates = true;
     EngineLimits limits() const {
         return {concurrent, bandwidth, ed2kConnections, ed2kUploads, ed2kPortMapping};
     }
@@ -80,6 +81,7 @@ Preferences parse(const Json& doc) {
                                                     : behavior.value("minimizeToTray", p.closeToTray);
     p.notifications = behavior.value("notifications", p.notifications);
     p.lightweight = behavior.value("lightweightMode", p.lightweight);
+    p.checkUpdates = behavior.value("checkUpdates", p.checkUpdates);
     p.folder = download.value("directory", p.folder);
     if (p.folder.contains('\0')) throw std::invalid_argument("Invalid download directory");
     p.connections = number(download, "connectionsPerDownload", p.connections, 1, 64);
@@ -154,6 +156,7 @@ public:
         doc["behavior"]["closeToTray"] = p.closeToTray;
         doc["behavior"]["notifications"] = p.notifications;
         doc["behavior"]["lightweightMode"] = p.lightweight;
+        doc["behavior"]["checkUpdates"] = p.checkUpdates;
         doc["download"]["directory"] = p.folder;
         doc["download"]["connectionsPerDownload"] = p.connections;
         doc["download"]["maxConcurrentDownloads"] = p.concurrent;
