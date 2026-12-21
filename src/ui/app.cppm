@@ -1189,8 +1189,10 @@ View UpdateSettings(ModelPtr model, std::function<void()> releases) {
     Row {
       Image(icon).With(Frame{32, 32}),
       Text(label).With(FontSize(13), Foreground(c.on_surface_variant), Grow()),
-      Button(action).With(Enabled(!busy)).OnClick(perform),
+      busy ? View(Text(action).With(FontSize(14), Foreground(c.primary), Padding(EdgeInsets::Symmetric(12, 8))))
+           : View(Button(action).OnClick(perform)),
     }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
+    phase == downloading ? View(ProgressBar(session.percent.Get() / 100.0F)) : View{},
     session.native ? View{} : View(Text(UseString(session.managed ? msg::updateManaged : msg::updateManual))
         .With(FontSize(12), Foreground(c.on_surface_variant))),
     Row {

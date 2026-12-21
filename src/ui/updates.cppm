@@ -54,7 +54,8 @@ export struct Session {
     }
 
     Task<void> confirmStartup() {
-        auto report = updater->LastUpdateReport();
+        if (!native) co_return;
+        auto report = co_await huxerui::RunWorker([client = updater] { return client->LastUpdateReport(); });
         if (report.status == du::PostUpdateStatus::Succeeded && report.to_version &&
             report.to_version->ToString() == version)
             co_await updater->ConfirmUpdateHealthAsync();
