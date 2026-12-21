@@ -155,10 +155,11 @@ public:
 
     TaskStatus status(const std::string& gid) override {
         auto data = rpc_.call("tellStatus", Json::array({gid, Json::array({
-            "status", "completedLength", "totalLength", "downloadSpeed", "errorCode", "media"})}));
+            "status", "completedLength", "totalLength", "downloadSpeed", "connections", "errorCode", "media"})}));
         auto number = [&](const char* key) { return std::stoull(data.value(key, "0")); };
         TaskStatus result{parseState(data.at("status").get<std::string>()), number("completedLength"),
                           number("totalLength"), number("downloadSpeed"), data.value("errorCode", "")};
+        if (result.state == State::downloading) result.connections = number("connections");
         if (data.contains("media") && data["media"].is_object()) {
             const auto& media = data["media"];
             result.phase = media.value("protocol", "") + " " + media.value("state", "");

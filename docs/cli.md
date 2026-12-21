@@ -44,7 +44,7 @@ rivulo download https://example.org/ page.html
 {"op":"add","url":"https://example.org/","path":"page.html","options":{"split":"4","max-download-limit":"2M","media":"auto"}}
 ```
 
-`options` 可省略，选项值使用字符串。以下命令中的 `1` 请替换为实际返回的任务 ID。
+`options` 可省略，选项值使用字符串。任务事件中的 `connections` 是当前连接数，非下载状态下为 0。`options.split` 指定连接上限。以下命令中的 `1` 请替换为实际返回的任务 ID。
 
 | 操作 | 示例或可用指令 |
 | --- | --- |

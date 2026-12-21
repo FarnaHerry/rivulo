@@ -9,6 +9,7 @@ description: 修改下载队列、aria2-next、任务与配置存储、单例、
 
 - [DownloadEngine](../../src/core/download_engine.cppm) 定义接口。[DownloadService](../../src/app/download_service.cppm) 在一个工作线程上串行处理命令。按任务 ID 关联异步结果，忽略已移除任务的迟到事件。
 - `src/core/aria2/` 内由 `process` 管理子进程，`rpc` 通过本机 WebSocket 收发消息，`engine` 映射任务。通知只负责唤醒，状态、进度和错误以 `tellStatus` 为准。退出只停止本实例启动的进程。
+- 下载中的实时连接数取自 `tellStatus.connections`，离开下载状态时清零，不写入任务库。`split` 仅表示配置上限。
 - 状态查询不得启动引擎或暴露 RPC 令牌。停止或重启前在工作线程复核状态，下载中或排队时拒绝操作。已暂停任务保存 GID，继续时再提交。
 - 托盘、界面和命令行共用 `acceptsBatch` 与 `batch`。执行时重新筛选，批量重试仅处理失败任务。
 - 只转发适配器允许的选项。本地种子用 `addTorrent`，种子和磁力链接不强制 `out`。总并发、总限速、ED2K 连接数、上传槽位及端口映射通过 `changeGlobalOption` 更新。每任务连接数等默认值仅在新建时填入，保留显式值及历史任务参数。

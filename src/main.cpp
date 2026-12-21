@@ -55,6 +55,7 @@ int queue(const fs::path& exe, const fs::path& root) {
             event["completed"] = row.status.completed;
             event["total"] = row.status.total;
             event["speed"] = row.status.speed;
+            event["connections"] = row.status.connections;
             event["error"] = row.status.errorCode;
         } else if (change.engine) {
             const auto& report = *change.engine;

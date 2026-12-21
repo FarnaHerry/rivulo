@@ -29,6 +29,7 @@ struct TaskStatus {
     std::string errorCode;
     float mediaProgress = 0;
     std::string phase;
+    std::uint64_t connections = 0;
     bool operator==(const TaskStatus&) const = default;
 };
 

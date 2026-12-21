@@ -148,6 +148,7 @@ export class DownloadService {
         } catch (const std::exception& ex) {
             task.status.state = State::failed;
             task.status.speed = 0;
+            task.status.connections = 0;
             task.status.errorCode = ex.what();
         }
         publish(task);
@@ -265,6 +266,7 @@ export class DownloadService {
             }
             task.status.state = State::failed;
             task.status.speed = 0;
+            task.status.connections = 0;
             task.status.errorCode = "Engine exited";
             publish(task);
         }

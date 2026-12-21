@@ -504,6 +504,8 @@ View TaskDetails(ModelPtr model) {
         field(UseString(msg::taskStatus), UseTaskState(s.state) + (s.phase.empty() ? "" : " · " + s.phase)),
         field(UseString(msg::taskProgress), bytes(s.completed) + " / " + (s.total ? bytes(s.total) : "—")),
         field(UseString(msg::taskSpeed), bytes(s.speed) + "/s"),
+        s.state == Status::downloading
+            ? View(field(UseString(msg::taskConnections), std::to_string(s.connections))) : View{},
         field(UseString(msg::taskPath), displayPath(row.knownOutput() ? row.path : row.path.parent_path())),
         field(UseString(msg::taskSource), displaySource(row.url)),
         row.gid.empty() ? View{} : View(field("GID", row.gid)),
@@ -635,6 +637,10 @@ View TaskRow(ModelPtr model, Id id) {
           mark(static_cast<Glyph>(group(s.state)), accent, 14),
           Text(desc).LineLimit(1).Overflow(TextOverflow::Ellipsis)
               .With(Frame{.max_width = 154}, Foreground(accent), FontSize(12), Tooltip(desc)),
+          s.state == Status::downloading
+              ? View(Text("·  " + UseString(msg::taskConnections) + " " + std::to_string(s.connections))
+                         .LineLimit(1).With(Foreground(accent), FontSize(12)))
+              : View{},
         }.With(Spacing(5), Padding(EdgeInsets::Symmetric(8, 4)), CornerRadius(8), Background(tint),
                CrossAlign(CrossAxisAlignment::Center)),
       }.With(Spacing(12.0F), CrossAlign(CrossAxisAlignment::Center)),

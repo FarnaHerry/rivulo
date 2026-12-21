@@ -211,17 +211,20 @@ class EngineTest(unittest.TestCase):
     def test_background_queue(self):
         second = self.dest.with_name("second.bin")
         with QueueClient(self.dest.parent / "state") as client:
-            client.send("add", url=self.base + "/slow", path=str(self.dest))
+            # Keep the 8 MiB file on one connection despite the default split limit of 64.
+            client.send("add", url=self.base + "/slow", path=str(self.dest),
+                        options={"min-split-size": "16M"})
+            client.until(id=1, status="downloading", connections=1)
             client.send("add", url=self.base + "/slow", path=str(second))
-            client.until(id=1, status="downloading")
             client.until(id=2, status="downloading")
             client.send("pause", id=1)
-            client.until(id=1, status="paused")
-            client.until(id=2, status="complete")
+            self.assertEqual(client.until(id=1, status="paused")["connections"], 0)
+            self.assertEqual(client.until(id=2, status="complete")["connections"], 0)
             client.send("forget", id=2)
             client.until(forgotten=2)
             client.send("resume", id=1)
-            client.until(id=1, status="complete")
+            client.until(id=1, status="downloading", connections=1)
+            self.assertEqual(client.until(id=1, status="complete")["connections"], 0)
         self.verify_file()
         self.assertEqual(second.read_bytes(), DATA)
         with closing(sqlite3.connect(self.dest.parent / "state/rivulo.db")) as conn:
