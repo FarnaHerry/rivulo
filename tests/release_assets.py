@@ -1,0 +1,58 @@
+"""Check the desktop-only release layout and backwards-compatible Pages builds."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import publish_pages as pages
+
+
+class ReleaseAssetsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name)
+        self.dist = self.site / "dist"
+        self.dist.mkdir()
+
+    def bundle(self, version, browsers=()):
+        for name in [*pages.desktop_assets(version).values(), "aria2-next-3.1.5-source.tar.gz"]:
+            (self.dist / name).touch()
+        for kind in browsers:
+            manifest = {"version": "0.1.6"}
+            if kind == "firefox":
+                manifest["browser_specific_settings"] = {"gecko": {}}
+            with zipfile.ZipFile(self.dist / f"Rivulo-0.1.6-{kind}-extension.zip", "w") as z:
+                z.writestr("manifest.json", json.dumps(manifest))
+        sums = "".join(f"{pages.digest(p)}  {p.name}\n" for p in self.dist.iterdir())
+        (self.dist / "SHA256SUMS").write_text(sums)
+        files = pages.verify(self.dist, version)
+        pages.render_site(self.site, self.dist, files, version, "test")
+        return (self.site / "index.html").read_text("utf8")
+
+    def test_independent_release(self):
+        html = self.bundle("0.1.7")
+        self.assertIn("https://github.com/FarnaHerry/rivulo-extension/releases", html)
+        self.assertNotIn("-extension.zip", html)
+        self.assertIn("桌面稳定版 · v0.1.7", html)
+
+    def test_legacy_release(self):
+        html = self.bundle("0.1.5", ["browser", "firefox"])
+        for kind in ("browser", "firefox"):
+            self.assertIn(f"downloads/v0.1.5/Rivulo-0.1.6-{kind}-extension.zip", html)
+
+    def test_legacy_requires_both_archives(self):
+        with self.assertRaisesRegex(ValueError, "firefox"):
+            self.bundle("0.1.6", ["browser"])
+
+    def test_reject_extension_in_new_desktop_release(self):
+        with self.assertRaisesRegex(ValueError, "rivulo-extension"):
+            self.bundle("0.1.7", ["browser", "firefox"])
+
+
+if __name__ == "__main__":
+    unittest.main()

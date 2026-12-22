@@ -14,7 +14,7 @@ Rivulo 是 MIT 开源桌面下载器，使用 C++23、mcpp 和 HuxerUI，通过�
 | 下载队列、引擎、TinyNext 迁移、存储、单例、文件关联、CLI 和 MCP | [rivulo-core](project-skills/rivulo-core/SKILL.md) |
 | 浏览器扩展、本机通信、下载接管与确认 | [请求处理](project-skills/rivulo-core/SKILL.md) · [安装与交互](project-skills/rivulo-ui/SKILL.md) |
 | 打包、GitHub Release、Pages 和 Linux 软件源 | [发行验证](project-skills/rivulo-test/SKILL.md#发行验证) |
-| 扩展版本、离线包和商店提交 | [扩展发布指南](docs/extension-stores.md#安装包和发布顺序) |
+| 扩展版本、离线包和商店提交 | [扩展发布指南](https://github.com/FarnaHerry/rivulo-extension/blob/main/docs/extension-stores.md#安装包和发布顺序) |
 
 ## 全局底线
 
@@ -22,12 +22,12 @@ Rivulo 是 MIT 开源桌面下载器，使用 C++23、mcpp 和 HuxerUI，通过�
 - `src/core/` 独立于 HuxerUI。界面通过 `DownloadService` 操作队列，网络、磁盘和进程等待放在界面线程之外。保留控制台入口。
 - 桌面偏好存入 `settings.json`，任务与进度存入 `rivulo.db`。移除记录默认保留文件，只有用户明确勾选才删除。失败、重试和退出时保留可恢复的进度。
 - 浏览器、系统关联、`rivulo add` 和 MCP 提交的请求须经用户确认才下载。
-- 桌面端和扩展独立发版。仅改桌面端时不改扩展版本、不重复提交商店。
+- 桌面端和扩展独立发版。扩展源码、测试与商店包由 [rivulo-extension](https://github.com/FarnaHerry/rivulo-extension) 维护。桌面端固定子模块提交，只有更新随包离线版时才调整。
 - 公开仓库不提交凭据、真实下载地址中的令牌、个人会话或本地构建产物。引入第三方代码时保留许可和版权声明。
 
 ## 最低验证命令
 
-从仓库根执行。首次构建前运行 `python scripts/setup_hui.py` 和 `python scripts/fetch_engine.py`。
+从仓库根执行。首次检出后运行 `git submodule update --init vendor/rivulo-extension`，构建前运行 `python scripts/setup_hui.py` 和 `python scripts/fetch_engine.py`。
 自动启动检查使用临时目录作为 `RIVULO_STATE_DIR`，并设置 `RIVULO_UI_SMOKE=1` 让窗口自行退出。
 
 ```sh

@@ -26,7 +26,7 @@ description: 修改下载队列、aria2-next、任务与配置存储、单例、
 
 - [命令行入口](../../src/main.cpp) 中 `queue` 通过 JSON Lines 直接操作队列。`rivulo add`、MCP 的 `propose_download` 和扩展手动发送则走[收件箱](../../src/app/inbox.cppm)的 `.url` 待确认记录。系统关联走 `.open`，仅接受本地种子、磁力链接和 ED2K 文件链接。
 - 原生消息入口核对扩展来源。Chromium 用 `allowed_origins`，Firefox 用 `allowed_extensions`。`ping` 只报告协议和运行状态，只有带 `launch` 的有效下载请求可启动桌面端。`.url` 与临时接管 `.capture` 仅接受 HTTP(S)，分开排队。
-- 扩展各入口共用 [download-url.js](../../extension/download-url.js)，与收件箱的 16 KiB 上限保持一致。在阻止点击、消耗跳过标记或暂停下载前检查可见的原始及最终地址，不额外探测网络。
+- 扩展各入口共用 [download-url.js](../../vendor/rivulo-extension/extension/download-url.js)，与收件箱的 16 KiB 上限保持一致。在阻止点击、消耗跳过标记或暂停下载前检查可见的原始及最终地址，不额外探测网络。
 - 接管只接收链接、建议文件名和已知大小，目录由桌面端决定。避让已有文件、`.aria2` 和在用路径。确认时匹配请求文件与原链接，过期请求不得入队。
 - `review` 返回 `pending` 后，支持复核的请求经 `.checking` 确认扩展仍持有原请求或暂停的任务，再进入 `.taking`。保留旧版仅传链接的兼容路径。任务持久化且引擎接收成功后才返回 `accepted`。
 - 接管前连接失败放行。`review` 进入待确认后，取消、关窗、超时或交接失败按 `cancelled` 处理。桌面端仅在用户选择「用浏览器下载」时返回 `returned`。兜底拦截仅清理本次取消的浏览器记录。

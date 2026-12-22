@@ -652,7 +652,10 @@ View Extensions(ModelPtr model) {
     state = desktop::Installation{Result::preparing};
     scope.Launch([state, clipboard, browser, store, model, missing, installError, openFailed, copied, failed]() -> Task<void> {
       auto prepared = co_await RunWorker([browser, store] {
-        auto source = startup.exe.parent_path().parent_path() / "extension";
+        const auto root = startup.exe.parent_path().parent_path();
+        auto source = root / "extension";
+        if (!store && fs::is_directory(root / "vendor/rivulo-extension/extension"))
+          source = root / "vendor/rivulo-extension/extension";
         return desktop::install(browser, startup.program, source, startup.root, store);
       });
       if (prepared.result != Result::ready) {

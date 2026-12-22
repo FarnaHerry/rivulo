@@ -8,8 +8,8 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 ## 框架与资源
 
 - 按[首次构建步骤](../../AGENTS.md#最低验证命令)准备 `.deps/HuxerUI`。以固定提交的 `buildtools/mcpp/README.md` 和 `skills/huxerui-app-development/SKILL.md` 为准，不改相邻仓库或生成代码。
-- [src/main.cpp](../../src/main.cpp) 负责启动，[src/ui/app.cppm](../../src/ui/app.cppm) 负责窗口、页面和状态。桌面文案放在 `resources/strings/`，扩展文案放在 `extension/_locales/`，同步中英文。
-- 更换主图标时，先更新透明的 `assets/rivulo.png`，再运行 `npm install --prefix target/brand sharp@0.34.5` 和 `node scripts/render_brand.cjs`，同步 ICO、桌面和扩展图标。关于页优先使用本地项目标志，缺省用适配明暗主题的 GitHub 图标。
+- [src/main.cpp](../../src/main.cpp) 负责启动，[src/ui/app.cppm](../../src/ui/app.cppm) 负责窗口、页面和状态。桌面文案放在 `resources/strings/`，同步中英文。扩展文案和图标在[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)维护。
+- 更换主图标时，先更新透明的 `assets/rivulo.png`，再运行 `npm install --prefix target/brand sharp@0.34.5` 和 `node scripts/render_brand.cjs`，同步 ICO、桌面和下载页图标。关于页优先使用本地项目标志，缺省用适配明暗主题的 GitHub 图标。
 
 ## 窗口与生命周期
 

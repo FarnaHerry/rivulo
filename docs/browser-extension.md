@@ -1,6 +1,6 @@
 # 浏览器扩展
 
-[返回首页](../README.md) · [下载离线扩展](https://farnaherry.github.io/rivulo/#extensions) · [隐私说明](https://farnaherry.github.io/rivulo/privacy.html)
+[返回首页](../README.md) · [扩展独立发行页](https://github.com/FarnaHerry/rivulo-extension/releases) · [0.1.6 离线扩展](https://github.com/FarnaHerry/rivulo/releases/tag/v0.1.6) · [隐私说明](https://farnaherry.github.io/rivulo/privacy.html)
 
 ## 首次安装
 
@@ -57,6 +57,6 @@ Firefox 扩展目前未签名，重启浏览器后需[重新临时加载](https:
 
 扩展通过浏览器的 Native Messaging 与本机通信，无需填写共享 Token，也不为扩展开放网络端口。浏览器和桌面端都会检查扩展来源。
 
-- 桌面端和扩展独立更新。连接正常时，无需随桌面端升级扩展。确需更新离线扩展时，重新执行「快速安装」，然后在浏览器中重新加载扩展并刷新网页。
+- 商店版由浏览器更新。桌面端「快速安装」使用随包提供的固定版本。若要使用更新的离线版，从[扩展发行页](https://github.com/FarnaHerry/rivulo-extension/releases)选择 browser 或 firefox ZIP，解压后按上表加载并刷新网页。重新执行「快速安装」会恢复随桌面端附带的版本。
 - 移动过程序或使用便携版时，重新执行「快速安装」可更新本机连接路径。避免同时启用多个 Rivulo 扩展。
 - Linux 上 Chrome 的默认宿主配置目录为 `~/.config/google-chrome/NativeMessagingHosts/`。自定义配置目录、沙盒和系统前台策略可能影响连接或窗口唤起。

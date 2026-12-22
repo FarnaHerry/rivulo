@@ -15,8 +15,7 @@ async function compile() {
   for (const [i, size] of sizes.entries()) {
     const png = await logo.clone().resize(size, size).png().toBuffer();
     if (size === 64) await fs.writeFile(path.join(root, "resources/images/rivulo.png"), png);
-    if ([16, 32, 48, 128].includes(size))
-      await fs.writeFile(path.join(root, "extension", `icon${size}.png`), png);
+    if (size === 128) await fs.writeFile(path.join(root, "assets/rivulo-128.png"), png);
     // The ICO directory stores 256 as zero in its one-byte dimensions.
     const entry = 6 + i * 16;
     header[entry] = header[entry + 1] = size % 256;

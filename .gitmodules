@@ -1,0 +1,3 @@
+[submodule "vendor/rivulo-extension"]
+	path = vendor/rivulo-extension
+	url = https://github.com/FarnaHerry/rivulo-extension.git

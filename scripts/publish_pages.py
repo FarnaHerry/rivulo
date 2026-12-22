@@ -93,7 +93,11 @@ def verify(folder, version):
         checks[name] = sha
     if not set(packages.values()) <= checks.keys() or set(checks) != {p.name for p in folder.iterdir()} - {"SHA256SUMS"}:
         raise ValueError("Incomplete release")
-    packages.update(extension_assets(folder, checks))
+    # Through v0.1.6 both extension ZIPs accompanied each desktop release.
+    if tuple(map(int, version.split("."))) <= (0, 1, 6):
+        packages.update(extension_assets(folder, checks))
+    elif any(name.endswith("-extension.zip") for name in checks):
+        raise ValueError("Publish extension ZIPs from rivulo-extension")
     source, = [n for n in checks if re.fullmatch(r"aria2-next-[\d.]+-source\.tar\.gz", n)]
     packages["aria2-next 源码"] = source
     return packages
@@ -155,7 +159,7 @@ def build(site, folder, version, legacy):
     if any(site.iterdir()):
         raise ValueError("Use an empty output directory")
     shutil.copyfile(KEY, site / "rivulo.asc")
-    shutil.copyfile(ROOT / "extension/icon128.png", site / "rivulo.png")
+    shutil.copyfile(ROOT / "assets/rivulo-128.png", site / "rivulo.png")
     public = site / "downloads" / ("v" + version)
     shutil.copytree(folder, public)
     sign(public / "SHA256SUMS", key, public / "SHA256SUMS.asc")

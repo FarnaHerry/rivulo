@@ -18,6 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "mcpp.toml").read_text())["package"]["version"]
 DIST = ROOT / "target/dist"
+EXTENSION = ROOT / "vendor/rivulo-extension/extension"
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 SUFFIX = ".exe" if WINDOWS else ""
@@ -49,7 +50,7 @@ def stage(folder):
     binary = folder / "Contents/MacOS" if MAC else folder
     docs = folder / "Contents/Resources" if MAC else folder
     copy(exe, binary / PROGRAM)
-    shutil.copytree(ROOT / "extension", docs / "extension")
+    shutil.copytree(EXTENSION, docs / "extension")
     copy(ROOT / "engines" / ENGINE, binary / "engines" / ENGINE)
     if MAC:
         shutil.copytree(output / "rivulo.app/Contents/Resources/HuxerUI", docs / "HuxerUI")
@@ -71,9 +72,9 @@ def verify(binary, gui=False):
     exe = binary / PROGRAM
     print("Checking", exe, flush=True)
     docs = binary.parent / "Resources" if MAC else binary
-    for source in (ROOT / "extension").rglob("*"):
+    for source in EXTENSION.rglob("*"):
         if source.is_file():
-            assert digest(docs / source.relative_to(ROOT)) == digest(source)
+            assert digest(docs / "extension" / source.relative_to(EXTENSION)) == digest(source)
     assert digest(binary / "engines" / ENGINE) == digest(ROOT / "engines" / ENGINE)
     with tempfile.TemporaryDirectory() as cwd:
         env = dict(os.environ, RIVULO_STATE_DIR=cwd, RIVULO_UI_SMOKE="1")
@@ -225,7 +226,7 @@ def linux(tmp):
     tree = tmp / "root"
     binary = stage(tree / "opt/rivulo")
     icon = ROOT / "assets/rivulo.png"
-    for size, src in [(64, ROOT / "resources/images/rivulo.png"), (128, ROOT / "extension/icon128.png"),
+    for size, src in [(64, ROOT / "resources/images/rivulo.png"), (128, ROOT / "assets/rivulo-128.png"),
                       (512, icon)]:
         relative = f"icons/hicolor/{size}x{size}/apps/rivulo.png"
         copy(src, binary / relative)
@@ -302,53 +303,13 @@ def linux(tmp):
         env=dict(os.environ, RIVULO_STATE_DIR=str(tmp / "state")), timeout=45)
 
 
-def extensions(folder=DIST, store=False):
-    source = ROOT / "extension"
-    for kind, manifest in [("browser", "manifest.json"), ("firefox", "manifest.firefox.json")]:
-        data = (source / manifest).read_bytes()
-        doc = json.loads(data)
-        version = doc["version"]
-        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,3}", version):
-            raise ValueError(f"Invalid extension version in {manifest}")
-        if store and kind == "browser":
-            # The store signs the item. Its ID can differ from the unpacked build.
-            doc.pop("key", None)
-            data = (json.dumps(doc, indent=2) + "\n").encode()
-        archive = folder / f"Rivulo-{version}-{kind}-extension.zip"
-        with zipfile.ZipFile(archive, "w") as z:
-            # Keep an unchanged extension byte-identical across desktop builds.
-            def write(name, content):
-                entry = zipfile.ZipInfo(name)
-                entry.create_system = 3
-                entry.external_attr = 0o100644 << 16
-                z.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED)
-
-            write("manifest.json", data)
-            for file in sorted(source.rglob("*")):
-                if file.is_file() and not file.name.startswith("manifest.") and file.suffix in {
-                        ".js", ".css", ".html", ".png", ".json"}:
-                    write(file.relative_to(source).as_posix(), file.read_bytes())
-        with zipfile.ZipFile(archive) as z:
-            assert z.testzip() is None
-            assert z.read("manifest.json") == data
-            assert {"popup.html", "popup.js", "popup.css", "background.js", "download-url.js", "links.js"} <= set(z.namelist())
-
-
 if __name__ == "__main__":
-    if sys.argv[1:] in (["--store"], ["--extensions"]):
-        store = sys.argv[1] == "--store"
-        folder = ROOT / "target" / ("store" if store else "extensions")
-        folder.mkdir(parents=True, exist_ok=True)
-        extensions(folder, store=store)
-        if store:
-            for source in ["docs/extension-stores.md", "extension/icon128.png", "website/privacy.html"]:
-                shutil.copyfile(ROOT / source, folder / Path(source).name)
-        print(folder)
-        sys.exit(0)
+    if sys.argv[1:]:
+        raise SystemExit("For extension ZIPs, use scripts/package.py in FarnaHerry/rivulo-extension")
+    if not (EXTENSION / "manifest.json").is_file():
+        raise SystemExit("Run git submodule update --init vendor/rivulo-extension before packaging")
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rivulo-") as work:
         (windows if WINDOWS else macos if MAC else linux)(Path(work).resolve())
-    if sys.platform == "linux":
-        extensions()
     for artifact in DIST.iterdir():
         print(digest(artifact), artifact.name)

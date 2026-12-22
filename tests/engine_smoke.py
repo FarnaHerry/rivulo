@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+EXTENSION = ROOT / "vendor/rivulo-extension/extension"
 DATA = hashlib.shake_256(b"rivulo").digest(8 * 1024 * 1024)
 
 
@@ -138,14 +139,14 @@ class EngineTest(unittest.TestCase):
 
         send("add", self.base + "/cli")
         data = json.dumps({"url": self.base + "/browser"}).encode()
-        manifest = json.loads((ROOT / "extension/manifest.json").read_text("utf8"))
+        manifest = json.loads((EXTENSION / "manifest.json").read_text("utf8"))
         key = base64.b64decode(manifest["key"], validate=True)
         digest = hashlib.sha256(key).hexdigest()[:32]
         extension_id = "".join(chr(ord("a") + int(n, 16)) for n in digest)
         origin = "chrome-extension://" + extension_id + "/"
         self.assertIn(origin, (ROOT / "src/app/desktop.cppm").read_text("utf8"))
         for size, file in manifest["icons"].items():
-            png = (ROOT / "extension" / file).read_bytes()
+            png = (EXTENSION / file).read_bytes()
             self.assertEqual(png[16:24], int(size).to_bytes(4, "big") * 2)
         result = send(origin,
                       data=len(data).to_bytes(4, sys.byteorder) + data)
@@ -164,13 +165,13 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(native({"op": "send", "url": self.base + "/store"}, chrome_store)["queued"])
         self.assertEqual(native({"op": "capture", "link": self.base + "/offline"}), {"status": "offline"})
         self.assertFalse(native({"op": "unknown", "url": self.base + "/unknown"})["queued"])
-        firefox = json.loads((ROOT / "extension/manifest.firefox.json").read_text("utf8"))
+        firefox = json.loads((EXTENSION / "manifest.firefox.json").read_text("utf8"))
         for variant in [manifest, firefox]:
             self.assertEqual(variant["action"]["default_popup"], "popup.html")
             self.assertEqual(set(variant["permissions"]), {"nativeMessaging", "contextMenus", "downloads", "storage"})
             self.assertEqual(variant["content_scripts"][0]["js"], ["download-url.js", "links.js"])
             for name in ["popup.html", "popup.css", "popup.js", "background.js", "download-url.js", "links.js"]:
-                self.assertTrue((ROOT / "extension" / name).is_file())
+                self.assertTrue((EXTENSION / name).is_file())
                 self.assertIn('"' + name + '"', (ROOT / "src/app/desktop.cppm").read_text("utf8"))
         self.assertEqual(firefox["icons"], manifest["icons"])
         self.assertEqual(firefox["background"]["scripts"], ["download-url.js", manifest["background"]["service_worker"]])
