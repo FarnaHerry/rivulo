@@ -1,13 +1,13 @@
 [package]
 name        = "rivulo"
-version     = "0.1.5"
+version     = "0.1.6"
 standard    = "c++23"
 description = "Rivulo desktop download manager"
 license     = "MIT"
 repo        = "https://github.com/FarnaHerry/rivulo"
 
 [toolchain]
-default = "llvm@22.1.8"
+default = "llvm@23.1.6"
 
 [target.'cfg(windows)'.build]
 ldflags = ["-lws2_32"]

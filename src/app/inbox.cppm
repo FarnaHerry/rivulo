@@ -15,6 +15,11 @@ namespace rivulo::inbox {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
+#define RIVULO_STRING_IMPL(x) #x
+#define RIVULO_STRING(x) RIVULO_STRING_IMPL(x)
+constexpr auto version = RIVULO_STRING(RIVULO_VERSION);
+#undef RIVULO_STRING
+#undef RIVULO_STRING_IMPL
 constexpr std::size_t maxUrl = 16384;
 
 bool valid(const std::string& url) {
@@ -282,7 +287,8 @@ export int mcp(const fs::path& root) {
             if (method == "initialize") {
                 reply["result"] = Json::parse(R"({
                   "protocolVersion":"2025-06-18","capabilities":{"tools":{}},
-                  "serverInfo":{"name":"rivulo","version":"0.1.5"}})");
+                  "serverInfo":{"name":"rivulo"}})");
+                reply["result"]["serverInfo"]["version"] = version;
             } else if (method == "ping") reply["result"] = Json::object();
             else if (method == "tools/list") {
                 reply["result"] = Json::parse(R"({"tools":[{"name":"propose_download",

@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: mcpp-community/setup-mcpp@5c65c7d7258af3182188eda8aa070269475e3f32
         with:
-          version: '2026.12.13.2'
+          version: '2026.12.22.1'
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'

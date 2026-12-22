@@ -39,11 +39,11 @@ jobs:
           path: |
             ~/.xlings
             ~/.mcpp
-          key: mcpp-2026.12.13.2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mcpp.toml') }}
-          restore-keys: mcpp-2026.12.13.2-${{ runner.os }}-${{ runner.arch }}-
+          key: mcpp-2026.12.22.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mcpp.toml') }}
+          restore-keys: mcpp-2026.12.22.1-${{ runner.os }}-${{ runner.arch }}-
       - uses: mcpp-community/setup-mcpp@5c65c7d7258af3182188eda8aa070269475e3f32
         with:
-          version: '2026.12.13.2'
+          version: '2026.12.22.1'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'

@@ -196,6 +196,9 @@ class EngineTest(unittest.TestCase):
                                           for r in requests).encode())
         replies = list(map(json.loads, result.splitlines()))
         self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4])
+        manifest = (ROOT / "mcpp.toml").read_text(encoding="utf-8")
+        version = re.search(r'^version\s*=\s*"([^"]+)"', manifest, re.MULTILINE).group(1)
+        self.assertEqual(replies[0]["result"]["serverInfo"]["version"], version)
         self.assertEqual(replies[1]["result"]["tools"][0]["name"], "propose_download")
         self.assertIn("error", replies[3])
         self.assertCountEqual([p.read_text() for p in (root / "inbox").glob("*.url")],

@@ -8,6 +8,8 @@ Rivulo 使用 C++23、[mcpp](https://github.com/mcpp-community/mcpp) 和 HuxerUI
 
 安装 mcpp、Git、Python 3.10+ 和 [GitHub CLI](https://cli.github.com/)。确认 `gh auth status` 显示已登录。打包、生成下载页及运行扩展发行测试需要 Python 3.11+。
 
+项目通过 `mcpp.toml` 固定 LLVM 23.1.6，CI 使用 mcpp 2026.12.22.1。可用 `mcpp toolchain list` 核对项目选中的编译器。
+
 从仓库根目录依次执行以下命令。
 
 ```sh
