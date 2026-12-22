@@ -1043,11 +1043,6 @@ View DownloadSettings(ModelPtr model) {
   }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
-bool updateBlocked(const Model& model) {
-  return model.quitting || model.adding.Get() || model.reviewWindow ||
-         model.tasks.counts->can(Action::pause);
-}
-
 [[huxerui::composable]]
 View UpdateSettings(ModelPtr model, std::function<void()> releases) {
   using enum updates::Phase;
@@ -1058,7 +1053,8 @@ View UpdateSettings(ModelPtr model, std::function<void()> releases) {
   const bool busy = phase == checking || phase == downloading || phase == installing;
   const auto checkFailed = UseString(msg::updateCheckFailed);
   const auto downloadFailed = UseString(msg::updateDownloadFailed);
-  const auto blocked = UseString(msg::updateBlocked);
+  const auto closeDialog = UseString(msg::updateCloseDialog);
+  const auto pauseTransfers = UseString(msg::updatePauseTransfers);
   const auto installFailed = UseString(msg::updateInstallFailed);
   auto action = UseString(phase == checking ? msg::updateChecking : phase == available
       ? (session.native ? msg::updateDownload : msg::updateReleases) : phase == ready ? msg::updateInstall
@@ -1071,12 +1067,17 @@ View UpdateSettings(ModelPtr model, std::function<void()> releases) {
       auto& update = model->updates;
       if (phase != update.phase.Get()) co_return;
       if (phase == ready) {
-        if (updateBlocked(*model)) {
-          model->toast(blocked);
-          co_return;
-        }
-        if (!(co_await update.apply([model] { return !updateBlocked(*model); })))
-          model->toast(update.phase.Get() == ready ? blocked : installFailed);
+        auto canRestart = [model, closeDialog, pauseTransfers] {
+          if (model->quitting) return false;
+          const auto block = updates::restartBlock(model->adding.Get(), model->reviewWindow,
+                                                   model->tasks.counts->can(Action::pause));
+          if (block == updates::RestartBlock::none) return true;
+          model->toast(block == updates::RestartBlock::dialog ? closeDialog : pauseTransfers);
+          return false;
+        };
+        if (!canRestart()) co_return;
+        if (!(co_await update.apply(canRestart)) && update.phase.Get() != ready)
+          model->toast(installFailed);
       } else if (phase == available) {
         if (!(co_await update.download())) model->toast(downloadFailed);
       } else if (!(co_await update.check())) model->toast(checkFailed);
@@ -1453,14 +1454,19 @@ View TaskPager(ModelPtr model, TaskPage page) {
   const auto perPage = UseString(msg::pageSize);
   const auto previous = UseString(msg::previousPage), next = UseString(msg::nextPage);
   const auto label = UseString(msg::pageNumber), error = UseString(msg::invalidPage);
-  auto input = UseState(TextEditingValue{});
+  const auto current = TextEditingValue::FromText(std::to_string(page.number));
+  auto input = UseState(current);
+  Lifecycle([input, current] { input = current; }, page.number);
   auto go = [model, input](std::size_t number) {
     model->tasks.page = number;
-    input = TextEditingValue{};
+    input = TextEditingValue::FromText(std::to_string(number));
   };
   auto submit = [model, input, page, go, error] {
     if (auto value = page.parse(input->text)) go(*value);
-    else model->toast(error);
+    else {
+      go(page.number);
+      model->toast(error);
+    }
   };
   return Row {
     Text(perPage).With(FontSize(13), Foreground(c.on_surface_variant)),
@@ -1475,19 +1481,21 @@ View TaskPager(ModelPtr model, TaskPage page) {
     IconButton(symbol(Glyph::previous), previous)
         .With(Enabled(page.number > 1), Tooltip(previous))
         .OnClick([page, go] { go(page.number - 1); }),
-    Text(std::to_string(page.number) + " / " + std::to_string(page.pages)).With(FontSize(14)),
-    IconButton(symbol(Glyph::next), next)
-        .With(Enabled(page.number < page.pages), Tooltip(next))
-        .OnClick([page, go] { go(page.number + 1); }),
-    Spacer(),
-    TextField(input).Placeholder(label).Variant(TextFieldVariant::Outlined)
+    TextField(input).Variant(TextFieldVariant::Outlined)
         .Align(TextAlign::Center)
         .InputConfiguration({.type = TextInputType::Number, .action = TextInputAction::Go})
         .OnChanged([input](const TextEditingValue& value) { input = value; })
         .OnSubmitted(submit)
-        .With(Frame{.width = 80}, Semantics{.label = label}),
-    Button(UseString(msg::goToPage)).OnClick(submit)
-        .With(Enabled(!input->text.empty()), Background(c.primary_container), Foreground(c.on_primary_container)),
+        .On<ViewEvents::FocusChanged>([input, current](bool focused) {
+          auto value = current;
+          if (focused) value.selection.anchor = 0;
+          input = value;
+        })
+        .With(Frame{.width = 76}, Semantics{.label = label}, Tooltip(label)),
+    Text("/ " + std::to_string(page.pages)).With(FontSize(14), Foreground(c.on_surface_variant)),
+    IconButton(symbol(Glyph::next), next)
+        .With(Enabled(page.number < page.pages), Tooltip(next))
+        .OnClick([page, go] { go(page.number + 1); }),
   }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center));
 }
 

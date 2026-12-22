@@ -1,6 +1,6 @@
 # Code signing policy
 
-Rivulo releases through v0.1.7 for Windows are unsigned. The project is preparing to apply for the free open-source signing program. The following attribution will apply **only after approval and to verified signed releases**.
+Rivulo releases through v0.1.8 for Windows are unsigned. The project is preparing to apply for the free open-source signing program. The following attribution will apply **only after approval and to verified signed releases**.
 
 > Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 

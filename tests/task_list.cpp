@@ -1,6 +1,7 @@
 import std;
 import rivulo.task_list;
 import rivulo.download_service;
+import rivulo.updates;
 
 using namespace rivulo::ui;
 
@@ -50,8 +51,25 @@ int main() {
   if (last.count != 1 || active->at(last.offset) != 4) throw std::runtime_error("Page must follow filter and sort");
 
   using rivulo::Action;
+  using rivulo::updates::RestartBlock;
+  struct ReviewWindow {
+    bool open;
+    bool IsOpen() const { return open; }
+  };
+  std::optional<ReviewWindow> review;
   TaskCounts counts;
+  auto checkRestart = [&](RestartBlock expected, bool adding = false) {
+    if (rivulo::updates::restartBlock(adding, review, counts.can(Action::pause)) != expected)
+      throw std::runtime_error("Incorrect update restart guard");
+  };
+  checkRestart(RestartBlock::none);
+  checkRestart(RestartBlock::dialog, true);
+  review = ReviewWindow{true};
+  checkRestart(RestartBlock::dialog);
+  review->open = false;
+  checkRestart(RestartBlock::none);
   for (const auto& row : rows) counts.transition({}, row->status);
+  checkRestart(RestartBlock::transfers);
   auto checkCounts = [&](int total, int active, bool pause, bool resume, bool retry) {
     if (counts.total() != total || counts.active() != active || counts.can(Action::pause) != pause ||
         counts.can(Action::resume) != resume || counts.can(Action::retry) != retry)
@@ -59,11 +77,14 @@ int main() {
   };
   checkCounts(5, 3, true, true, true);
   counts.transition(Status::downloading, Status::complete);
+  checkRestart(RestartBlock::transfers);
   counts.transition(Status::queued, Status::paused);
+  checkRestart(RestartBlock::none);
   checkCounts(5, 2, false, true, true);
   counts.transition(Status::failed, {});
   counts.transition(Status::paused, Status::removed);
   counts.transition(Status::paused, Status::complete);
   checkCounts(4, 0, false, false, false);
+  checkRestart(RestartBlock::none);
   if (counts[Status::complete] != 3) throw std::runtime_error("Incorrect completed task count");
 }

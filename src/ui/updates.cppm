@@ -36,6 +36,15 @@ export void install(huxerui::ApplicationContext& context, const std::filesystem:
 
 export enum class Phase { idle, checking, current, available, downloading, ready, installing };
 
+export enum class RestartBlock { none, dialog, transfers };
+
+export template<class Window>
+RestartBlock restartBlock(bool adding, const std::optional<Window>& review, bool transfers) {
+    // A closed browser review leaves a valid handle in the application model.
+    if (adding || (review && review->IsOpen())) return RestartBlock::dialog;
+    return transfers ? RestartBlock::transfers : RestartBlock::none;
+}
+
 export struct Session {
     std::shared_ptr<du::DesktopUpdater> updater;
     huxerui::State<Phase> phase{Phase::idle};
