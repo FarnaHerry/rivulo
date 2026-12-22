@@ -41,7 +41,7 @@ jobs:
             ~/.mcpp
           key: mcpp-2026.12.22.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mcpp.toml') }}
           restore-keys: mcpp-2026.12.22.1-${{ runner.os }}-${{ runner.arch }}-
-      - uses: mcpp-community/setup-mcpp@5c65c7d7258af3182188eda8aa070269475e3f32
+      - uses: mcpp-community/setup-mcpp@05f2fb81f5a349d94c8a1dc6285d3dc7f8e217d4
         with:
           version: '2026.12.22.1'
       - uses: actions/setup-python@v6
