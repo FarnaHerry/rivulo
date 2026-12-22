@@ -45,6 +45,10 @@ class Source(BaseHTTPRequestHandler):
         try:
             for pos in range(start, end + 1, 32768):
                 self.wfile.write(DATA[pos:min(pos + 32768, end + 1)])
+                if self.path == "/controlled" and pos == start:
+                    # Keep this request observable until the queue reports its live connection.
+                    if not self.server.release_body.wait(timeout=45):
+                        return
                 if self.path == "/slow":
                     time.sleep(0.025)
         except (ConnectionError, TimeoutError):
@@ -100,6 +104,8 @@ class EngineTest(unittest.TestCase):
         self.dest = Path(tmp.name) / "下载 文件.bin"
         server = ThreadingHTTPServer(("127.0.0.1", 0), Source)
         self.available = server.available = threading.Event()
+        self.release_body = server.release_body = threading.Event()
+        self.addCleanup(self.release_body.set)
         self.requests = server.requests = []
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -215,7 +221,7 @@ class EngineTest(unittest.TestCase):
         second = self.dest.with_name("second.bin")
         with QueueClient(self.dest.parent / "state") as client:
             # Keep the 8 MiB file on one connection despite the default split limit of 64.
-            client.send("add", url=self.base + "/slow", path=str(self.dest),
+            client.send("add", url=self.base + "/controlled", path=str(self.dest),
                         options={"min-split-size": "16M"})
             client.until(id=1, status="downloading", connections=1)
             client.send("add", url=self.base + "/slow", path=str(second))
@@ -227,6 +233,7 @@ class EngineTest(unittest.TestCase):
             client.until(forgotten=2)
             client.send("resume", id=1)
             client.until(id=1, status="downloading", connections=1)
+            self.release_body.set()
             self.assertEqual(client.until(id=1, status="complete")["connections"], 0)
         self.verify_file()
         self.assertEqual(second.read_bytes(), DATA)
