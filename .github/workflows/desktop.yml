@@ -57,9 +57,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libsoup-3.0-dev libepoxy-dev libx11-dev libfontconfig1-dev \
             patchelf rpm rpm2cpio cpio xvfb xauth x11-utils dbus-x11 xdg-utils desktop-file-utils fonts-noto-cjk
-      - name: Keep the macOS 15 deployment target
+      - name: Keep the macOS 14 deployment target
         if: runner.os == 'macOS'
-        run: echo "MACOSX_DEPLOYMENT_TARGET=15.0" >> "$GITHUB_ENV"
+        run: echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
       - name: Build with system GTK
         if: runner.os == 'Linux'
         run: mcpp build --release --sysroot path:/
