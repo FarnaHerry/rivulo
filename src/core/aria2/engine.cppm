@@ -50,6 +50,7 @@ export class Aria2Engine final : public DownloadEngine {
     const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
     std::string version_;
     bool stopped_ = false;
+    bool btReady_ = false;
 
 public:
     Aria2Engine(const fs::path& exe, const fs::path& state)
@@ -148,9 +149,16 @@ public:
                 options[key] = value;
             } else throw std::invalid_argument("Unsupported option");
         }
-        if (torrent)
-            return rpc_.call("addTorrent", Json::array({torrentData(url), Json::array(), options})).get<std::string>();
-        return rpc_.call("addUri", Json::array({sources, options})).get<std::string>();
+        auto params = torrent ? Json::array({torrentData(url), Json::array(), options})
+                              : Json::array({sources, options});
+        if ((torrent || magnet) && !btReady_) {
+            // aria2-next creates libtorrent synchronously on its control thread.
+            // Wait before submitting a GID so a cold start cannot stall tellStatus
+            // or leave an untracked download if initialization times out.
+            rpc_.call("getBtSessionStatus", Json::array(), 30s);
+            btReady_ = true;
+        }
+        return rpc_.call(torrent ? "addTorrent" : "addUri", std::move(params)).get<std::string>();
     }
 
     TaskStatus status(const std::string& gid) override {

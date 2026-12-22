@@ -1,0 +1,41 @@
+@wizard_helpers@
+View InstallerMark(Color, Color) {
+  return Image(installer::images::rivulo).With(Frame{64.0F, 64.0F});
+}
+
+@wizard_content@
+constexpr float captionHeight = 40.0F;
+
+View InstallerPage() {
+  const bool dark = UseSystemThemeBrightness() == ThemeBrightness::Dark;
+  auto theme = dark ? MaterialDarkThemeSpec() : MaterialLightThemeSpec();
+  auto& c = theme.colors;
+  c.primary = dark ? Color::Rgb(94, 196, 255) : Color::Rgb(14, 104, 208);
+  c.on_primary = dark ? Color::Rgb(4, 32, 63) : Color::White();
+  c.surface = dark ? Color::Rgb(23, 35, 52) : Color::White();
+  c.on_surface = dark ? Color::Rgb(234, 242, 245) : Color::Rgb(26, 43, 53);
+  return MaterialTheme {theme, Column {
+    WindowTitleBar {
+      Image(installer::images::rivulo).With(Frame{24.0F, 24.0F}),
+      Text("@PROJECT_NAME@").Style({Font::System(15).WithWeight(FontWeight::SemiBold), c.on_surface}),
+      Spacer(),
+    }.With(Frame{.height = captionHeight}, Padding(EdgeInsets::Symmetric(14, 0)),
+           Spacing(8), Background(c.surface), CrossAlign(CrossAxisAlignment::Center)),
+    InstallerContent(),
+  }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch))};
+}
+
+const Application application{
+    InstallerPage,
+    {
+        .window = {
+            .title = "@PROJECT_NAME@",
+            .initial_size = {780.0F, 500.0F + captionHeight},
+            .minimum_size = Size{720.0F, 460.0F + captionHeight},
+            .chrome_mode = WindowChromeMode::Custom,
+            .title_bar_height = captionHeight,
+        },
+        .show_debug_overlay = false,
+        .window_hooks = {InstallInstallerSession},
+    },
+};

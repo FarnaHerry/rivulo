@@ -74,10 +74,13 @@ class QueueClient:
     def send(self, op, **kw):
         print(json.dumps(dict(op=op, **kw)), file=self.process.stdin, flush=True)
 
-    def until(self, **fields):
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            event = self.events.get(timeout=20)
+    def until(self, *, timeout=20, **fields):
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                event = self.events.get(timeout=remaining)
+            except queue.Empty:
+                break
             if event is None or ("id" not in event and event.get("error")):
                 raise AssertionError(event)
             if event.get("status") == "failed" and fields.get("status") != "failed":
@@ -312,6 +315,7 @@ class EngineTest(unittest.TestCase):
         default = json.loads(settings.read_bytes())
         self.assertEqual(default["version"], 1)
         self.assertEqual(default["behavior"]["homePage"], "all")
+        self.assertEqual(default["behavior"]["pageSize"], 20)
         self.assertTrue(default["behavior"]["closeToTray"])
         self.assertTrue(default["behavior"]["checkUpdates"])
         self.assertNotIn("minimizeToTray", default["behavior"])
@@ -323,11 +327,13 @@ class EngineTest(unittest.TestCase):
                                                portMapping=True, previewPriority=False))
         with closing(sqlite3.connect(root / "rivulo.db")) as conn:
             self.assertFalse(conn.execute("PRAGMA table_info(preferences)").fetchall())
-        settings.write_bytes(b'{"behavior":{"checkUpdates":false}}')
+        settings.write_bytes(b'{"behavior":{"checkUpdates":false,"pageSize":50}}')
         self.desktop(root, "about")
+        self.assertEqual(json.loads(settings.read_bytes())["behavior"]["pageSize"], 50)
         self.assertFalse(json.loads(settings.read_bytes())["behavior"]["checkUpdates"])
         self.assertFalse((root / "updates").exists())
         for invalid in [b"{", b'{"download":{"connectionsPerDownload":65}}', b'{"behavior":{"homePage":"other"}}',
+                        b'{"behavior":{"pageSize":15}}',
                         b'{"bittorrent":{"seedMinutes":-2}}', b'{"ed2k":{"uploadSlots":0}}']:
             settings.write_bytes(invalid)
             self.desktop(root)
@@ -554,7 +560,9 @@ class EngineTest(unittest.TestCase):
                         options={"seed-time": "0", "bt-max-peers": "30", "bt-max-uploads-per-torrent": "2",
                                  "bt-first-last-piece-first": "true", "enable-dht": "false",
                                  "enable-peer-exchange": "false", "bt-enable-lpd": "false"})
-            client.until(id=1, status="complete")
+            # The first BT request can spend 30 s starting libtorrent. Keep
+            # rejecting every RPC error, including a late tellStatus reply.
+            client.until(id=1, status="complete", timeout=45)
         self.assertEqual(self.dest.with_name("seed.bin").read_bytes(), DATA)
         with closing(sqlite3.connect(self.dest.parent / "state" / "rivulo.db")) as db:
             saved = json.loads(db.execute("SELECT payload FROM tasks WHERE id=1").fetchone()[0])

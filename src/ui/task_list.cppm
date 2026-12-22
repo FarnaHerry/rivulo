@@ -64,6 +64,24 @@ struct TaskInfo {
 using InfoPtr = std::shared_ptr<const TaskInfo>;
 using VisibleIds = std::shared_ptr<const std::vector<Id>>;
 
+// Page numbers are one-based. Only the virtual list uses zero-based offsets.
+struct TaskPage {
+  std::size_t pages, number, offset, count;
+
+  TaskPage(std::size_t total, std::size_t size, std::size_t requested)
+      : pages(total ? 1 + (total - 1) / size : 1),
+        number(std::clamp(requested, std::size_t{1}, pages)),
+        offset((number - 1) * size), count(std::min(size, total - offset)) {}
+
+  std::optional<std::size_t> parse(std::string_view input) const {
+    std::size_t value{};
+    auto end = input.data() + input.size();
+    const auto result = std::from_chars(input.data(), end, value);
+    if (result.ec != std::errc{} || result.ptr != end || !value || value > pages) return {};
+    return value;
+  }
+};
+
 struct TaskItem {
   huxerui::State<InfoPtr> info;
   huxerui::State<Download> live;
@@ -79,9 +97,13 @@ struct TaskList {
   huxerui::State<SortOrder> order{SortOrder{}};
   huxerui::State<unsigned> revision{0};
   huxerui::State<VisibleIds> visible{VisibleIds{}};
+  huxerui::State<std::size_t> page{1};
 
   void search(huxerui::TextEditingValue value) {
-    if (query->text != value.text) ++revision;
+    if (query->text != value.text) {
+      page = 1;
+      ++revision;
+    }
     query = std::move(value);
   }
 

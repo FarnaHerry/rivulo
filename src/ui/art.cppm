@@ -8,7 +8,7 @@ using namespace huxerui;
 
 export enum class Glyph { all, download, clock, pause, done, failed, settings, sun, moon,
                           system, add, search, sort, folder, window, link, minus, close, play, retry, open, info,
-                          forget, up, down, pulse, count };
+                          forget, up, down, pulse, previous, next, count };
 
 Path circle(float x, float y, float r) {
   return Path::RoundedRect({x - r, y - r, r * 2, r * 2}, CornerRadii{r});
@@ -69,6 +69,8 @@ export const VectorAsset& symbol(Glyph glyph) {
     stroke(Path{}.MoveTo({12, 4}).LineTo({12, 20}).MoveTo({5, 13}).LineTo({12, 20}).LineTo({19, 13})),
     stroke(Path{}.MoveTo({2, 12}).LineTo({6, 12}).LineTo({10, 4}).LineTo({14, 20})
                  .LineTo({18, 12}).LineTo({22, 12})),
+    stroke(Path{}.MoveTo({15, 5}).LineTo({8, 12}).LineTo({15, 19})),
+    stroke(Path{}.MoveTo({9, 5}).LineTo({16, 12}).LineTo({9, 19})),
   };
   static_assert(assets.size() == static_cast<std::size_t>(Glyph::count));
   return assets.at(static_cast<std::size_t>(glyph));

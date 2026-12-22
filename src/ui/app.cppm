@@ -401,6 +401,7 @@ View NewTask(ModelPtr model) {
           service->add(link, folder / asPath(file), std::move(options), std::exchange(model->reviewing, {}), capture);
           model->page = DesktopPage::tasks;
           model->tasks.filter = 0;
+          model->tasks.page = 1;
           model->tasks.search({});
           model->adding = false;
           if (captured && model->window) model->window->Close();
@@ -1330,6 +1331,7 @@ View Sidebar(ModelPtr model, bool wide) {
             View(Button(review).OnClick(openReview)),
     ForEach(std::array{0,1,2}, [=](int i) {
       return navItem(compact, std::array{Glyph::all, Glyph::download, Glyph::done}[i], titles[i], page == DesktopPage::tasks && filter == i, counts[i], c, [model, i] {
+        if (model->tasks.filter.Get() != i) model->tasks.page = 1;
         model->tasks.filter = i;
         model->page = DesktopPage::tasks;
       }).Key(i);
@@ -1384,6 +1386,7 @@ View SortButton(ModelPtr model) {
       const bool descending = selected ? order.descending : key != SortField::name;
       return MenuItem(symbol(descending ? Glyph::down : Glyph::up), labels[static_cast<int>(key)],
           [model, key, selected, descending] {
+            model->tasks.page = 1;
             model->tasks.order = SortOrder{key, selected ? !descending : descending};
           }).IconTint(selected ? accent : Color::Transparent());
     };
@@ -1443,6 +1446,52 @@ View TaskHeading(ModelPtr model, bool wide) {
 }
 
 [[huxerui::composable]]
+View TaskPager(ModelPtr model, TaskPage page) {
+  const auto& c = UseTheme().colors;
+  const auto sizes = Preferences::pageSizes;
+  const auto selected = std::ranges::find(sizes, model->prefs->pageSize) - sizes.begin();
+  const auto perPage = UseString(msg::pageSize);
+  const auto previous = UseString(msg::previousPage), next = UseString(msg::nextPage);
+  const auto label = UseString(msg::pageNumber), error = UseString(msg::invalidPage);
+  auto input = UseState(TextEditingValue{});
+  auto go = [model, input](std::size_t number) {
+    model->tasks.page = number;
+    input = TextEditingValue{};
+  };
+  auto submit = [model, input, page, go, error] {
+    if (auto value = page.parse(input->text)) go(*value);
+    else model->toast(error);
+  };
+  return Row {
+    Text(perPage).With(FontSize(13), Foreground(c.on_surface_variant)),
+    Select(sizes, static_cast<std::size_t>(selected), [](int size) {
+      return Text(std::to_string(size)).Key(size);
+    }).OnChanged([model, sizes, go](std::size_t i) {
+      if (model->prefs->pageSize == sizes[i]) return;
+      go(1);
+      model->change([size = sizes[i]](Preferences& p) { p.pageSize = size; });
+    }).With(Frame{.width = 92}, Semantics{.label = perPage}),
+    Spacer(),
+    IconButton(symbol(Glyph::previous), previous)
+        .With(Enabled(page.number > 1), Tooltip(previous))
+        .OnClick([page, go] { go(page.number - 1); }),
+    Text(std::to_string(page.number) + " / " + std::to_string(page.pages)).With(FontSize(14)),
+    IconButton(symbol(Glyph::next), next)
+        .With(Enabled(page.number < page.pages), Tooltip(next))
+        .OnClick([page, go] { go(page.number + 1); }),
+    Spacer(),
+    TextField(input).Placeholder(label).Variant(TextFieldVariant::Outlined)
+        .Align(TextAlign::Center)
+        .InputConfiguration({.type = TextInputType::Number, .action = TextInputAction::Go})
+        .OnChanged([input](const TextEditingValue& value) { input = value; })
+        .OnSubmitted(submit)
+        .With(Frame{.width = 80}, Semantics{.label = label}),
+    Button(UseString(msg::goToPage)).OnClick(submit)
+        .With(Enabled(!input->text.empty()), Background(c.primary_container), Foreground(c.on_primary_container)),
+  }.With(Spacing(8), CrossAlign(CrossAxisAlignment::Center));
+}
+
+[[huxerui::composable]]
 View TaskResults(ModelPtr model) {
   const auto& tasks = model->tasks;
   auto scope = UseTaskScope();
@@ -1453,18 +1502,26 @@ View TaskResults(ModelPtr model) {
     auto work = scope.Launch([model, revision, order, filter]() -> Task<void> {
       auto& list = model->tasks;
       auto ids = co_await RunWorker(TaskList::select, list.snapshot(), filter, list.query->text, order);
-      if (revision == list.revision.Get() && order == list.order.Get() && filter == list.filter.Get())
+      if (revision == list.revision.Get() && order == list.order.Get() && filter == list.filter.Get()) {
+        list.page = TaskPage(ids->size(), model->prefs->pageSize, list.page.Get()).number;
         list.visible = std::move(ids);
+      }
     });
     return [work] { work.Cancel(); };
   }, revision, order, filter);
   const auto ids = tasks.visible.Get();
   if (!ids) return View(Spacer());
   if (ids->empty()) return EmptyState(model);
-  return View(VirtualList(ids->size(), [model, ids](std::size_t index) {
-    const auto id = ids->at(index);
-    return Row {TaskRow(model, id).With(Grow())}.With(Padding(railGutter)).Key(id);
-  }).EstimatedItemExtent(118).With(UseScrollRail(), Grow(), Spacing(12)));
+  const auto size = model->prefs->pageSize;
+  const TaskPage page(ids->size(), size, tasks.page.Get());
+  return Column {
+    VirtualList(page.count, [model, ids, offset = page.offset](std::size_t index) {
+      const auto id = ids->at(offset + index);
+      return Row {TaskRow(model, id).With(Grow())}.With(Padding(railGutter)).Key(id);
+    }).EstimatedItemExtent(118).With(UseScrollRail(), Grow(), Spacing(12))
+        .Key(std::to_string(size) + "/" + std::to_string(page.number)),
+    TaskPager(model, page),
+  }.With(Grow(), Spacing(12), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
 [[huxerui::composable]]

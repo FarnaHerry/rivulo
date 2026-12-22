@@ -13,6 +13,7 @@ export enum class Language { system, chinese, english };
 export enum class HomePage { all, active, finished, monitor, extensions, settings };
 
 export struct Preferences {
+    static constexpr std::array pageSizes{10, 20, 50, 100};
     Appearance appearance = Appearance::system;
     std::string folder; // UTF-8, empty follows the user's Downloads directory.
     int connections = defaultConnections;
@@ -20,6 +21,7 @@ export struct Preferences {
     bool notifications = true;
     Language language = Language::system;
     HomePage home = HomePage::all;
+    int pageSize = 20;
     bool lightweight = false;
     int concurrent = EngineLimits{}.concurrent;
     int bandwidth = EngineLimits{}.bandwidth; // MiB/s, zero means unlimited.
@@ -77,6 +79,9 @@ Preferences parse(const Json& doc) {
     p.appearance = static_cast<Appearance>(choice(appearance, "theme", themes));
     p.language = static_cast<Language>(choice(appearance, "language", languages));
     p.home = static_cast<HomePage>(choice(behavior, "homePage", homePages));
+    p.pageSize = number(behavior, "pageSize", p.pageSize, Preferences::pageSizes.front(), Preferences::pageSizes.back());
+    if (!std::ranges::contains(Preferences::pageSizes, p.pageSize))
+        throw std::invalid_argument("Invalid setting: pageSize");
     p.closeToTray = behavior.contains("closeToTray") ? behavior.at("closeToTray").get<bool>()
                                                     : behavior.value("minimizeToTray", p.closeToTray);
     p.notifications = behavior.value("notifications", p.notifications);
@@ -152,6 +157,7 @@ public:
         doc["appearance"]["theme"] = themes.at(static_cast<int>(p.appearance));
         doc["appearance"]["language"] = languages.at(static_cast<int>(p.language));
         doc["behavior"]["homePage"] = homePages.at(static_cast<int>(p.home));
+        doc["behavior"]["pageSize"] = p.pageSize;
         doc["behavior"].erase("minimizeToTray");
         doc["behavior"]["closeToTray"] = p.closeToTray;
         doc["behavior"]["notifications"] = p.notifications;

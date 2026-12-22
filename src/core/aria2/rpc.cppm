@@ -77,7 +77,8 @@ public:
         return cv_.wait_for(lock, 100ms, [this] { return connected_; });
     }
 
-    Json call(const std::string& method, Json params = Json::array()) {
+    Json call(const std::string& method, Json params = Json::array(),
+              std::chrono::milliseconds timeout = 5s) {
         std::unique_lock lock(mutex_);
         if (!connected_) throw std::runtime_error("aria2-next disconnected");
         reply_.reset();
@@ -91,8 +92,9 @@ public:
         if (!socket_.send(request.dump()).success)
             throw std::runtime_error("Cannot send " + method);
         lock.lock();
-        cv_.wait_for(lock, 5s, [this] { return reply_.has_value() || !connected_; });
-        if (!reply_) throw std::runtime_error("No response to " + method);
+        if (!cv_.wait_for(lock, timeout, [this] { return reply_.has_value() || !connected_; }))
+            throw std::runtime_error("No response to " + method);
+        if (!reply_) throw std::runtime_error("aria2-next disconnected");
         if (reply_->contains("error")) {
             const auto& error = reply_->at("error");
             throw std::runtime_error(method + " failed, RPC code " + error.at("code").dump());

@@ -9,6 +9,7 @@ description: 修改下载队列、aria2-next、任务与配置存储、单例、
 
 - [DownloadEngine](../../src/core/download_engine.cppm) 定义接口。[DownloadService](../../src/app/download_service.cppm) 在一个工作线程上串行处理命令。按任务 ID 关联异步结果，忽略已移除任务的迟到事件。
 - `src/core/aria2/` 内由 `process` 管理子进程，`rpc` 通过本机 WebSocket 收发消息，`engine` 映射任务。通知只负责唤醒，状态、进度和错误以 `tellStatus` 为准。退出只停止本实例启动的进程。
+- 每个引擎实例首次提交种子或磁力链接前，用 `getBtSessionStatus` 等待 libtorrent 初始化，最多 30 秒。启动成功后再提交任务，不重发添加请求。普通 RPC 仍限 5 秒，非 BT 任务不启动 BT 会话。
 - 下载中的实时连接数取自 `tellStatus.connections`，离开下载状态时清零，不写入任务库。`split` 仅表示配置上限。
 - 状态查询不得启动引擎或暴露 RPC 令牌。停止或重启前在工作线程复核状态，下载中或排队时拒绝操作。已暂停任务保存 GID，继续时再提交。
 - 托盘、界面和命令行共用 `acceptsBatch` 与 `batch`。执行时重新筛选，批量重试仅处理失败任务。

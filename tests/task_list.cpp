@@ -30,6 +30,25 @@ int main() {
   check(0, "", {SortField::name, true}, {1, 2, 5, 4, 3});
   check(1, "missing", {}, {});
 
+  auto checkPage = [](std::size_t total, std::size_t size, std::size_t requested,
+                      std::size_t pages, std::size_t number, std::size_t offset, std::size_t count) {
+    TaskPage page(total, size, requested);
+    if (page.pages != pages || page.number != number || page.offset != offset || page.count != count)
+      throw std::runtime_error("Incorrect download page boundaries");
+  };
+  checkPage(0, 20, 1, 1, 1, 0, 0);
+  checkPage(1, 20, 0, 1, 1, 0, 1);
+  checkPage(1200, 20, 60, 60, 60, 1180, 20);
+  checkPage(101, 50, 3, 3, 3, 100, 1);
+  checkPage(100, 50, 3, 2, 2, 50, 50); // Last row on page three removed.
+  const TaskPage page(101, 10, 4);
+  if (page.parse("1") != 1 || page.parse("11") != 11) throw std::runtime_error("Valid page rejected");
+  for (auto bad : {"", "0", "-1", "12", "2.5", "4x", "999999999999999999999999999"})
+    if (page.parse(bad)) throw std::runtime_error("Invalid page accepted");
+  const auto active = TaskList::select(rows, 1, "", {SortField::size, true});
+  const TaskPage last(active->size(), 2, 2);
+  if (last.count != 1 || active->at(last.offset) != 4) throw std::runtime_error("Page must follow filter and sort");
+
   using rivulo::Action;
   TaskCounts counts;
   for (const auto& row : rows) counts.transition({}, row->status);
