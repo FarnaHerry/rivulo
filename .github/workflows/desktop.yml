@@ -62,9 +62,9 @@ jobs:
         run: mcpp build --release --sysroot path:/
       - if: runner.os != 'Linux'
         run: mcpp build --release
-      - name: Check task filters, sorting and batch controls
+      - name: Check task controls and browser store links
         if: runner.os == 'Windows'
-        run: mcpp test --profile release task_list
+        run: mcpp test --profile release
       - if: runner.os == 'Windows'
         run: python tests/engine_smoke.py
       - if: runner.os == 'Linux'

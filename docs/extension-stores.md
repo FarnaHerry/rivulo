@@ -1,6 +1,10 @@
 # Rivulo 浏览器扩展提交指南
 
-Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入 0.1.3 桌面端的本机通信白名单。后续更新沿用这个条目，商店安装入口待审核通过并核对公开链接后再开放。请勿把密码、验证码、签名密钥或开发者令牌放入仓库、Issue 或聊天。
+Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入 0.1.3 桌面端的本机通信白名单。Chrome 和 Chromium 共用已公开的 [Chrome 应用商店条目](https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop)。后续更新沿用这个条目。请勿把密码、验证码、签名密钥或开发者令牌放入仓库、Issue 或聊天。
+
+## Chrome 商店更新
+
+运行 `python scripts/package.py --store`，进入[开发者控制台](https://chrome.google.com/webstore/devconsole/)的原 Rivulo 条目，在「软件包」中上传 `target/store/Rivulo-<扩展版本>-browser-extension.zip`。核对权限、隐私说明和审核测试步骤后提交审核。可勾选审核通过后自动发布。[更新指南](https://developer.chrome.com/docs/webstore/update)
 
 ## 首次注册
 
@@ -21,7 +25,7 @@ Chrome 商店条目 ID 为 `ekiigopgflgldpmhahaekgaikohpkmop`，已加入 0.1.3 
 只打包离线扩展时运行 `python scripts/package.py --extensions`，输出在 `target/extensions/`。离线打包和商店打包均无需先构建桌面端。下载页展示最新桌面正式版随附的离线扩展，按包内清单校验各自版本。
 
 1. 在根目录运行 `python scripts/package.py --store`。输出在 `target/store/`。只上传对应的内层扩展 ZIP。browser 包供 Chrome 和 Edge 共用，已移除开发用 key。firefox 包仅供 AMO。完整源文件位于 extension/，无压缩混淆、构建依赖或远程脚本。不要上传桌面安装程序或整套材料。
-2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。审核期间保持 storesLive 为 false。编译桌面端，在侧栏「浏览器扩展」中为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
+2. `src/app/desktop.cppm` 已配置 chromeId，取得 Edge 的扩展 ID 后再配置 edgeId。保留离线版 origin。未上架的平台保持相应的 storesLive 项为 false。编译桌面端，在侧栏「浏览器扩展」中为对应浏览器重新执行快速安装以刷新本地通信清单。命令行工具 scripts/register_host.py 支持同时列出多个已核验 ID，写入时覆盖旧清单。不要使用通配符。
 3. 公开提供与本次改动匹配的桌面版本、源代码和隐私说明。原始 v0.1.2 不包含全部功能。建议给审核员提供直接可下载的测试版，确保各平台安装后能注册对应 ID。确认隐私网址可访问。扩展版本更新后重新生成 ZIP 和测试材料。
 4. 使用下方资料完成各平台信息、权限、网站、支持、隐私和测试说明。对照真实行为复核所有声明再提交。浏览器商店包和离线包避免同时启用。仅在商店批准并验证公开链接后填写 firefoxSlug，并按 Chrome、Edge、Chromium、Firefox 顺序启用 storesLive 中相应的开关。Chromium 复用 Chrome 条目。再次验证更新和离线安装。
 5. 提交前执行 `node tests/extension.cjs`、`python -B tests/extension_release.py` 和桌面测试。将文件名中的 `<版本>` 换成 Firefox 扩展版本后执行 `npx --yes addons-linter@10.18.0 target/store/Rivulo-<版本>-firefox-extension.zip`。Linux CI 使用真实 Chrome for Testing。另在真实 Firefox 桌面 140+ 和 Edge 以全新配置复测。Android 未列为目标，检查器可能仍报告 Android 142 才支持的数据声明字段。

@@ -37,6 +37,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 
 ## 浏览器扩展
 
+- `mcpp test browser_store` 检查 Chrome 和 Chromium 的商店链接，以及 Edge、Firefox 的离线入口。
 - `node tests/extension.cjs` 验证协议兼容、过滤、重复点击、跳过、交接与 Firefox 退回。Firefox 暂停时可能同时出现 `interrupted` 和 `paused`，覆盖可续传和宿主缺失两种情况。
 - Linux CI 的 [browser_smoke.cjs](../../tests/browser_smoke.cjs) 使用独立 Chrome for Testing 配置和真实原生宿主，模拟桌面决定。核对嗅探、提前拦截、暂停兜底、取消清理及显式退回。
 - 按[扩展发布指南](../../docs/extension-stores.md#安装包和发布顺序)生成离线包或商店草稿。运行 `python -B tests/extension_release.py` 验证独立版本、ZIP 内容及下载页。CI 草稿不代表商店已上架。

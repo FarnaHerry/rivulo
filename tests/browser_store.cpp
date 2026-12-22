@@ -1,0 +1,11 @@
+import std;
+import rivulo.desktop;
+
+int main() {
+  using namespace rivulo::desktop;
+  constexpr auto url = "https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop";
+  if (storePage(Browser::chrome) != url || storePage(Browser::chromium) != url)
+    throw std::runtime_error("Unexpected Chrome Web Store URL");
+  if (!storePage(Browser::edge).empty() || !storePage(Browser::firefox).empty())
+    throw std::runtime_error("Unexpected store link for an unpublished extension");
+}

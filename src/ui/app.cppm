@@ -651,16 +651,15 @@ View Extensions(ModelPtr model) {
     if (state->result == Result::preparing) return;
     state = desktop::Installation{Result::preparing};
     scope.Launch([state, clipboard, browser, store, model, missing, installError, openFailed, copied, failed]() -> Task<void> {
-      auto prepared = co_await RunWorker([browser] {
+      auto prepared = co_await RunWorker([browser, store] {
         auto source = startup.exe.parent_path().parent_path() / "extension";
-        return desktop::install(browser, startup.program, source, startup.root);
+        return desktop::install(browser, startup.program, source, startup.root, store);
       });
       if (prepared.result != Result::ready) {
         model->toast(prepared.result == Result::missing ? missing : installError);
         state = desktop::Installation{};
         co_return;
       }
-      if (store) prepared.selection.clear();
       const bool copiedPath = !store && clipboard->WriteText(displayPath(prepared.selection));
       bool opened = co_await RunWorker([binary = prepared.binary, browser, store] {
         return desktop::openExtensions(browser, binary, store);
@@ -674,7 +673,8 @@ View Extensions(ModelPtr model) {
   auto path = state->selection;
   auto folderFailed = UseString(msg::extensionFolderError);
   auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
-  auto status = busy ? msg::installing : result == Result::idle ? msg::installInfo :
+  const bool hasStore = !desktop::storePage(browser).empty();
+  auto status = busy ? msg::installing : result == Result::idle ? (hasStore ? msg::storeInfo : msg::installInfo) :
       path.empty() ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
   auto images = std::array{::app::images::chrome, ::app::images::edge,
                            ::app::images::chromium, ::app::images::firefox};
@@ -689,7 +689,7 @@ View Extensions(ModelPtr model) {
         selected = i;
         state = desktop::Installation{};
       }).With(Grow(), Enabled(!busy)),
-      desktop::storePage(browser).empty() ? View{} : View(Button(UseString(msg::storeInstall))
+      !hasStore ? View{} : View(Button(UseString(msg::storeInstall))
           .With(Enabled(!busy)).OnClick([prepare] { prepare(true); })),
       Button(UseString(msg::install)).With(Enabled(!busy)).OnClick([prepare] { prepare(false); }),
     }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),

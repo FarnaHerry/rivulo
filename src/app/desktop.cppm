@@ -118,7 +118,7 @@ constexpr auto host = "io.github.farnaherry.rivulo";
 // without advertising a public install link before approval.
 constexpr std::string_view chromeId = "ekiigopgflgldpmhahaekgaikohpkmop";
 constexpr std::string_view edgeId{}, firefoxSlug{};
-constexpr bool storesLive[] = {false, false, false, false};
+constexpr bool storesLive[] = {true, false, true, false};  // Chrome, Edge, Chromium, Firefox
 export std::string storePage(Browser browser) {
     if (!storesLive[static_cast<std::size_t>(browser)]) return {};
     if (browser == Browser::firefox && !firefoxSlug.empty())
@@ -466,7 +466,8 @@ export bool projectPage(std::size_t index) {
 
 // Called only from an explicit browser selection. Keep unpacked files at a stable
 // path across versioned installs and ephemeral AppImage mounts.
-export Installation install(Browser browser, fs::path program, fs::path source, fs::path root) try {
+export Installation install(Browser browser, fs::path program, fs::path source, fs::path root, bool store) try {
+    if (store && storePage(browser).empty()) return {Result::error};
     auto i = static_cast<std::size_t>(browser);
     bool firefox = browser == Browser::firefox;
     root = fs::absolute(root);
@@ -497,13 +498,17 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     if (auto image = std::getenv("APPIMAGE"); image && *image && fs::is_regular_file(image)) program = image;
 #endif
 #endif
-    auto folder = root / (firefox ? "extension-firefox" : "extension");
-    for (auto file : {"manifest.json", "background.js", "download-url.js", "links.js", "popup.html", "popup.css", "popup.js",
-                      "icon16.png", "icon32.png", "icon48.png", "icon128.png",
-                      "_locales/en/messages.json", "_locales/zh_CN/messages.json"}) {
-        fs::create_directories((folder / file).parent_path());
-        auto from = firefox && std::string_view(file) == "manifest.json" ? "manifest.firefox.json" : file;
-        fs::copy_file(source / from, folder / file, fs::copy_options::overwrite_existing);
+    fs::path selection;
+    if (!store) {
+        auto folder = root / (firefox ? "extension-firefox" : "extension");
+        for (auto file : {"manifest.json", "background.js", "download-url.js", "links.js", "popup.html", "popup.css", "popup.js",
+                          "icon16.png", "icon32.png", "icon48.png", "icon128.png",
+                          "_locales/en/messages.json", "_locales/zh_CN/messages.json"}) {
+            fs::create_directories((folder / file).parent_path());
+            auto from = firefox && std::string_view(file) == "manifest.json" ? "manifest.firefox.json" : file;
+            fs::copy_file(source / from, folder / file, fs::copy_options::overwrite_existing);
+        }
+        selection = firefox ? folder / "manifest.json" : folder;
     }
     auto path = fs::absolute(program).u8string();
     nlohmann::json doc = nlohmann::json::object();
@@ -542,7 +547,7 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
                         static_cast<DWORD>((file.native().size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS)
         return {Result::error};
 #endif
-    return {Result::ready, firefox ? folder / "manifest.json" : folder, binary};
+    return {Result::ready, std::move(selection), binary};
 } catch (const std::exception&) {
     return {Result::error};
 }
