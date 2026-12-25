@@ -522,14 +522,37 @@ View RemoveTask(ModelPtr model) {
          Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+Task<bool> showPath(ApplicationHandle app, fs::path path, bool reveal, bool known) {
+  if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) co_return false;
+  const auto check = co_await RunWorker([path, reveal, known]() -> std::pair<bool, bool> {
+    std::error_code ec;
+    const auto type = known ? fs::symlink_status(path, ec) : fs::file_status{};
+    const bool exists = fs::is_regular_file(type) || fs::is_directory(type);
+    const bool hasParent = reveal && fs::is_directory(path.parent_path(), ec);
+    return {exists, hasParent};
+  });
+  const bool exists = check.first;
+  const bool hasParent = check.second;
+  if (!reveal && !exists) co_return false;
+  if (reveal && !hasParent) co_return false;
+  if (reveal) {
+    if (exists && (co_await app.RevealInFileManagerAsync(File(displayPath(path))))) co_return true;
+    if (co_await app.OpenFileAsync(File(displayPath(path.parent_path())))) co_return true;
+    co_return co_await RunWorker([path, known] { return desktop::showDownload(path, true, known); });
+  }
+  if (co_await app.OpenFileAsync(File(displayPath(path)))) co_return true;
+  co_return co_await RunWorker([path, known] { return desktop::showDownload(path, false, known); });
+}
+
 [[huxerui::composable]]
 View RowActions(ModelPtr model, InfoPtr info) {
   const auto id = info->id;
   auto scope = UseTaskScope();
-  auto clipboard = UseApplication().Clipboard();
-  auto show = [scope, model, path = info->path, known = info->known](bool reveal, std::string error) {
-    scope.Launch([model, path, known, reveal, error]() -> Task<void> {
-      auto ok = co_await RunWorker([path, known, reveal] { return desktop::showDownload(path, reveal, known); });
+  auto app = UseApplication();
+  auto clipboard = app.Clipboard();
+  auto show = [scope, app, model, path = info->path, known = info->known](bool reveal, std::string error) {
+    scope.Launch([app, model, path, known, reveal, error]() -> Task<void> {
+      auto ok = co_await showPath(app, path, reveal, known);
       if (!ok) model->toast(error);
     });
   };
@@ -663,7 +686,8 @@ View Extensions(ModelPtr model) {
   using desktop::Result;
   const auto& c = UseTheme().colors;
   auto scope = UseApplicationTaskScope();
-  auto clipboard = UseApplication().Clipboard();
+  auto app = UseApplication();
+  auto clipboard = app.Clipboard();
   auto state = model->installation;
   auto selected = model->browser;
   auto browser = static_cast<Browser>(selected.Get());
@@ -729,10 +753,8 @@ View Extensions(ModelPtr model) {
           model->toast(ok ? copied : failed);
         }),
         IconButton(symbol(Glyph::folder), folderLabel).With(Tooltip(folderLabel)).OnClick([=] {
-          scope.Launch([path, browser, model, folderFailed]() -> Task<void> {
-            bool ok = co_await RunWorker([path, browser] {
-              return desktop::showDownload(path, browser == Browser::firefox, true);
-            });
+          scope.Launch([app, path, browser, model, folderFailed]() -> Task<void> {
+            bool ok = co_await showPath(app, path, browser == Browser::firefox, true);
             if (!ok) model->toast(folderFailed);
           });
         }),
@@ -1133,9 +1155,13 @@ View UpdateSettings(ModelPtr model, std::function<void()> releases) {
 View AboutSettings(ModelPtr model) {
   const auto& c = UseTheme().colors;
   auto scope = UseTaskScope();
+  auto app = UseApplication();
   const auto failed = UseString(msg::openFailed);
-  auto openPage = [scope, model, failed](std::size_t index) {
-    scope.Launch([model, index, failed]() -> Task<void> {
+  auto openPage = [scope, app, model, failed](std::size_t index) {
+    scope.Launch([app, model, index, failed]() -> Task<void> {
+      const auto url = std::string("https://github.com/") +
+          (index == desktop::projects.size() ? "FarnaHerry/rivulo/releases/latest" : desktop::projects.at(index));
+      if ((co_await app.OpenUriAsync(Uri(url)))) co_return;
       if (!(co_await RunWorker([index] { return desktop::projectPage(index); })))
         model->toast(failed);
     });
@@ -1699,13 +1725,15 @@ View Desktop(ModelPtr model) {
   auto reviewFailed = UseString(msg::reviewFailed);
   auto blocked = UseString(msg::engineBlocked);
   const auto updateFound = UseString(msg::updateFound);
+  const auto updateFailed = UseString(msg::updateInstallFailed);
   const bool loaded = model->loaded.Get();
   Lifecycle([=] {
     if (!loaded || model->updates.initialized || std::getenv("RIVULO_UI_SMOKE")) return;
     model->updates.initialized = true;
-    scope.Launch([model, updateFound]() -> Task<void> {
+    scope.Launch([model, updateFound, updateFailed]() -> Task<void> {
       auto& update = model->updates;
-      co_await update.confirmStartup();
+      if (auto diagnostic = co_await update.confirmStartup())
+        model->toast(diagnostic->empty() ? updateFailed : updateFailed + " · " + *diagnostic);
       if (model->prefs->checkUpdates && update.phase.Get() == updates::Phase::idle &&
           (co_await update.check()) && update.release)
         model->toast(updateFound + " " + update.release->version.ToString());

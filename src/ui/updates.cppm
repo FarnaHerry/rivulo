@@ -62,12 +62,17 @@ export struct Session {
         managed = caps.install_origin == du::InstallOrigin::ExternallyManaged;
     }
 
-    Task<void> confirmStartup() {
-        if (!native) co_return;
+    Task<std::optional<std::string>> confirmStartup() {
+        if (!native) co_return std::nullopt;
         auto report = co_await huxerui::RunWorker([client = updater] { return client->LastUpdateReport(); });
         if (report.status == du::PostUpdateStatus::Succeeded && report.to_version &&
-            report.to_version->ToString() == version)
+            report.to_version->ToString() == version) {
             co_await updater->ConfirmUpdateHealthAsync();
+            co_return std::nullopt;
+        }
+        if (report.status == du::PostUpdateStatus::Failed || report.status == du::PostUpdateStatus::RolledBack)
+            co_return report.diagnostic;
+        co_return std::nullopt;
     }
 
     Task<bool> check() {

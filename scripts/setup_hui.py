@@ -48,6 +48,41 @@ def main():
     native_only = (ROOT / "packaging/native_only.cpp").read_text("utf8")
     if native_only != extractor.read_text("utf8"):
         extractor.write_text(native_only, encoding="utf8", newline="\n")
+    # Fix Windows Burn handoff: drop conflicting DETACHED_PROCESS flag, avoid the
+    # PowerShell automatic $args variable, fix missing spaces before elseif/else,
+    # guard null ExitCode, and record an installer log next to update-state.json.
+    win_updater = updater / "platform/windows/src/updater_windows.cpp"
+    win_text = subprocess.check_output(
+        ["git", "-C", updater, "show", "HEAD:platform/windows/src/updater_windows.cpp"], text=True
+    )
+    old_flags = "  const DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;"
+    new_flags = "  const DWORD flags = CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;"
+    old_script = (
+        '    L"try { Wait-Process -Id $pidVal -Timeout 60 -ErrorAction SilentlyContinue } catch {};"\n'
+        '    L"$args = @();"\n'
+        '    L"if ($mode -eq \'passive\') { $args = @(\'/passive\', \'/norestart\') }"\n'
+        '    L"elseif ($mode -eq \'quiet\') { $args = @(\'/quiet\', \'/norestart\') };"\n'
+        '    L"try {"\n'
+        '    L"  if ($args.Count -gt 0) { $p = Start-Process -FilePath $installer -ArgumentList $args -Wait -PassThru }"\n'
+        '    L"  else { $p = Start-Process -FilePath $installer -Wait -PassThru };"\n'
+        '    L"  $code = $p.ExitCode;"'
+    )
+    new_script = (
+        '    L"$logFile = Join-Path (Split-Path -Parent $stateFile) \'installer.log\';"\n'
+        '    L"try { Wait-Process -Id $pidVal -Timeout 60 -ErrorAction SilentlyContinue } catch {};"\n'
+        '    L"$installArgs = @();"\n'
+        '    L"if ($mode -eq \'passive\') { $installArgs = @(\'/passive\', \'/norestart\', \'/log\', ([char]34 + $logFile + [char]34)) } "\n'
+        '    L"elseif ($mode -eq \'quiet\') { $installArgs = @(\'/quiet\', \'/norestart\', \'/log\', ([char]34 + $logFile + [char]34)) };"\n'
+        '    L"try {"\n'
+        '    L"  if ($installArgs.Count -gt 0) { $p = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru } "\n'
+        '    L"else { $p = Start-Process -FilePath $installer -Wait -PassThru };"\n'
+        '    L"  $code = if ($null -ne $p) { $p.ExitCode } else { -1 };"'
+    )
+    if old_flags not in win_text or old_script not in win_text:
+        raise RuntimeError("Lib-DesktopUpdater Windows handoff code changed")
+    win_text = win_text.replace(old_flags, new_flags, 1).replace(old_script, new_script, 1)
+    if win_text != win_updater.read_text("utf8"):
+        win_updater.write_text(win_text, encoding="utf8", newline="\n")
     # mcpp embeds [resources].icon as RT_GROUP_ICON 1. HUI uses this ID for
     # both the taskbar window and the UI window, at the system's icon sizes.
     framework = DEST / "mcpp.toml"

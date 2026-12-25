@@ -207,15 +207,33 @@ bool open(const fs::path& file, const wchar_t* args = nullptr) {
                                                         nullptr, SW_SHOWNORMAL)) > 32;
 }
 #else
-bool start(std::vector<std::string> args, bool wait = false) {
+bool start(std::vector<std::string> args, bool wait = false, bool cleanEnv = false) {
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
     pid_t pid;
 #ifdef __APPLE__
     auto env = *_NSGetEnviron();
+    (void)cleanEnv;
 #else
+    std::vector<std::string> filtered;
+    std::vector<char*> customEnv;
     auto env = environ;
+    if (cleanEnv && environ) {
+        static constexpr std::array blocked{
+            "LD_LIBRARY_PATH=", "LD_PRELOAD=", "QT_PLUGIN_PATH=",
+            "QT_QPA_PLATFORM_PLUGIN_PATH=", "QML2_IMPORT_PATH=",
+            "GIO_MODULE_DIR=", "GTK_PATH="};
+        for (char** entry = environ; *entry; ++entry) {
+            std::string_view item(*entry);
+            if (std::ranges::any_of(blocked, [&](const char* prefix) { return item.starts_with(prefix); }))
+                continue;
+            filtered.emplace_back(item);
+        }
+        for (auto& item : filtered) customEnv.push_back(item.data());
+        customEnv.push_back(nullptr);
+        env = customEnv.data();
+    }
 #endif
     if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), env)) return false;
     if (wait) {
@@ -277,6 +295,26 @@ export bool launch(const fs::path& program, bool capture) {
 #endif
 }
 
+#ifdef __linux__
+std::string fileUri(const fs::path& path) {
+    const auto bytes = path.u8string();
+    std::string uri = "file://";
+    static constexpr char hex[] = "0123456789ABCDEF";
+    for (unsigned char ch : bytes) {
+        const bool safe = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                          (ch >= '0' && ch <= '9') || ch == '/' || ch == '-' ||
+                          ch == '_' || ch == '.' || ch == '~';
+        if (safe) uri.push_back(static_cast<char>(ch));
+        else {
+            uri.push_back('%');
+            uri.push_back(hex[ch >> 4]);
+            uri.push_back(hex[ch & 0x0F]);
+        }
+    }
+    return uri;
+}
+#endif
+
 // Only local paths supplied by the download service reach this worker.
 export bool showDownload(const fs::path& path, bool reveal, bool known) {
     if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) return false;
@@ -303,7 +341,7 @@ export bool showDownload(const fs::path& path, bool reveal, bool known) {
     if (reveal && exists) return start({"/usr/bin/open", "-R", path.string()});
     return start({"/usr/bin/open", target.string()});
 #else
-    return start({"xdg-open", target.string()});
+    return start({"xdg-open", fileUri(target)}, false, true);
 #endif
 }
 
@@ -475,7 +513,7 @@ export bool projectPage(std::size_t index) {
 #elif defined(__APPLE__)
     return start({"/usr/bin/open", url});
 #else
-    return start({"xdg-open", url});
+    return start({"xdg-open", url}, false, true);
 #endif
 }
 
