@@ -1296,7 +1296,7 @@ View navItem(bool compact, Glyph glyph, std::string label, bool selected, int co
   if (compact) {
     auto hint = count > 0 ? std::format("{} ({})", label, count) : label;
     return IconButton(symbol(glyph), hint)
-        .With(Tooltip(hint), CornerRadius(10), Background(selected ? c.primary_container : Color::Transparent()))
+        .With(Frame{.height = 41}, Tooltip(hint), CornerRadius(10), Background(selected ? c.primary_container : Color::Transparent()))
         .OnClick(std::move(click));
   }
   return Row {
@@ -1312,7 +1312,7 @@ View navItem(bool compact, Glyph glyph, std::string label, bool selected, int co
 
 [[huxerui::composable]]
 View Sidebar(ModelPtr model, bool wide) {
-  bool compact = UseViewportClass() == ViewportClass::Compact;
+  const bool compact = !wide;
   const auto& c = UseTheme().colors;
   auto titles = UseGroups();
   const auto& totals = model->tasks.counts.Get();
@@ -1348,7 +1348,7 @@ View Sidebar(ModelPtr model, bool wide) {
     navItem(compact, Glyph::settings, UseString(msg::settings), page == DesktopPage::settings, 0, c, [model] {
       if (model->loaded.Get()) model->page = DesktopPage::settings;
     }),
-  }.With(Frame{.width = compact ? 72.0F : wide ? 210.0F : 184.0F}, Padding(wide ? 16 : 12), Spacing(5),
+  }.With(Frame{.width = wide ? 210.0F : 72.0F}, Padding(EdgeInsets::Symmetric(wide ? 16 : 12, 16)), Spacing(5),
          Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
@@ -1422,7 +1422,7 @@ View TaskActions(ModelPtr model) {
 }
 
 [[huxerui::composable]]
-View TaskSearch(ModelPtr model, bool wide) {
+View TaskSearch(ModelPtr model) {
   auto& tasks = model->tasks;
   auto search = TextField(tasks.query).Placeholder(UseString(msg::search)).LeadingIcon(symbol(Glyph::search))
       .Variant(TextFieldVariant::Outlined)
@@ -1430,16 +1430,16 @@ View TaskSearch(ModelPtr model, bool wide) {
   if (!tasks.query->text.empty())
     search = std::move(search).TrailingIcon(symbol(Glyph::close), UseString(msg::clear))
         .OnTrailingIconClick([model] { model->tasks.search({}); });
-  return std::move(search).With(Frame{.width = wide ? 224.0F : 164.0F});
+  return std::move(search).With(Frame{.width = 224});
 }
 
 [[huxerui::composable]]
-View TaskHeading(ModelPtr model, bool wide) {
+View TaskHeading(ModelPtr model) {
   const auto& c = UseTheme().colors;
   const auto& tasks = model->tasks;
   const auto ids = tasks.visible.Get();
   return Row {
-    Head(UseGroups()[tasks.filter.Get()], wide ? 24 : 20, c.on_surface),
+    Head(UseGroups()[tasks.filter.Get()], 22, c.on_surface),
     Text(std::to_string(ids ? ids->size() : 0))
         .With(Foreground(c.on_surface_variant), FontSize(13), Background(c.surface_container_high),
               Padding(EdgeInsets::Symmetric(8, 2)), CornerRadius(8)),
@@ -1526,21 +1526,20 @@ View TaskResults(ModelPtr model) {
     VirtualList(page.count, [model, ids, offset = page.offset](std::size_t index) {
       const auto id = ids->at(offset + index);
       return Row {TaskRow(model, id).With(Grow())}.With(Padding(railGutter)).Key(id);
-    }).EstimatedItemExtent(118).With(UseScrollRail(), Grow(), Spacing(12))
+    }).ItemExtent(taskCardHeight).With(UseScrollRail(), Grow(), Spacing(12))
         .Key(std::to_string(size) + "/" + std::to_string(page.number)),
     TaskPager(model, page),
   }.With(Grow(), Spacing(12), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
 [[huxerui::composable]]
-View Tasks(ModelPtr model, bool wide) {
+View Tasks(ModelPtr model) {
   return Column {
     Row {
-      TaskHeading(model, wide),
-      Spacer(),
-      TaskSearch(model, wide),
+      TaskHeading(model),
+      Row {TaskSearch(model)}.With(Grow(), MainAlign(MainAxisAlignment::End)),
       TaskActions(model),
-    }.With(Spacing(wide ? 16 : 8), CrossAlign(CrossAxisAlignment::Center)),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)),
     TaskResults(model),
   }.With(Grow(), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch));
 }
@@ -1703,8 +1702,8 @@ View Desktop(ModelPtr model) {
           page == DesktopPage::extensions ? Head(UseString(msg::extensions), 23, c.on_surface) : View{},
         page == DesktopPage::settings ? Settings(model) :
           page == DesktopPage::extensions ? ExtensionsPage(model) :
-          page == DesktopPage::monitor ? EngineMonitor(model) : Tasks(model, wide),
-      }.With(Grow(), Padding(wide ? 24 : 16), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
+          page == DesktopPage::monitor ? EngineMonitor(model) : Tasks(model),
+      }.With(Grow(), Padding(EdgeInsets::Symmetric(wide ? 24 : 16, 24)), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
     }.With(Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
   }.With(Background(c.background), CrossAlign(CrossAxisAlignment::Stretch),
          Dialog {
@@ -1805,7 +1804,7 @@ void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
 const Application application{
     App, {
         .window = windowOptions,
-        .viewport_breakpoints = {.medium_width = 860, .expanded_width = 1040},
+        .viewport_breakpoints = {.expanded_width = 920},
         .show_debug_overlay = false,
         .quit_on_last_window_closed = false,
         .application_hooks = {[](ApplicationContext& context) {

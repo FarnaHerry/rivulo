@@ -72,7 +72,7 @@ using LiveTask = huxerui::State<Download>;
 [[huxerui::composable]]
 View TaskBadge(LiveTask live, TaskStyle style, Color tint) {
   const auto& s = live->status;
-  const bool compact = UseViewportClass() == ViewportClass::Compact;
+  const bool compact = UseViewportClass() != ViewportClass::Expanded;
   auto label = UseTaskState(s.state);
   std::string speed;
   if (s.state == Status::downloading) {
@@ -114,6 +114,8 @@ View TaskMetrics(LiveTask live, Color accent) {
 }
 
 export {
+inline constexpr float taskCardHeight = 124.0F;
+
 [[huxerui::composable]]
 View TaskCard(InfoPtr info, LiveTask live, View actions) {
   const auto& theme = UseTheme();
@@ -139,7 +141,7 @@ View TaskCard(InfoPtr info, LiveTask live, View actions) {
         actions,
       }.With(Spacing(theme.spacing.small), CrossAlign(CrossAxisAlignment::Center)),
     }.With(Spacing(theme.spacing.small), Grow(), CrossAlign(CrossAxisAlignment::Stretch)),
-  }.With(Padding(theme.spacing.medium), Spacing(12), Background(c.surface_container_low),
+  }.With(Frame{.height = taskCardHeight}, Padding(theme.spacing.medium), Spacing(12), Background(c.surface_container_low),
          CornerRadius(theme.shapes.large), CrossAlign(CrossAxisAlignment::Center));
 }
 }
