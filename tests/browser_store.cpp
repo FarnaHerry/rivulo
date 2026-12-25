@@ -8,4 +8,6 @@ int main() {
     throw std::runtime_error("Unexpected Chrome Web Store URL");
   if (!storePage(Browser::edge).empty() || !storePage(Browser::firefox).empty())
     throw std::runtime_error("Unexpected store link for an unpublished extension");
+  if (packagedMsix())
+    throw std::runtime_error("Test binary must not report MSIX package identity");
 }

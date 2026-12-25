@@ -3,6 +3,7 @@ module;
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <appmodel.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -117,7 +118,7 @@ constexpr auto host = "io.github.farnaherry.rivulo";
 // Only add verified dashboard IDs. A draft ID can be authorized for review
 // without advertising a public install link before approval.
 constexpr std::string_view chromeId = "ekiigopgflgldpmhahaekgaikohpkmop";
-constexpr std::string_view edgeId{}, firefoxSlug{};
+constexpr std::string_view edgeId{"jodppeimahjgpgcchmcaapiocmjkhhje"}, firefoxSlug{};
 constexpr bool storesLive[] = {true, false, true, false};  // Chrome, Edge, Chromium, Firefox
 export std::string storePage(Browser browser) {
     if (!storesLive[static_cast<std::size_t>(browser)]) return {};
@@ -135,6 +136,16 @@ constexpr auto firefoxId = "rivulo@farnaherry.github.io";
 
 // The browser enforces its native host manifest. Also check the exact caller
 // here, including any extra IDs explicitly registered by register_host.py.
+export bool packagedMsix() {
+#ifdef _WIN32
+    UINT32 length = 0;
+    LONG status = GetCurrentPackageFullName(&length, nullptr);
+    return status == ERROR_INSUFFICIENT_BUFFER || status == ERROR_SUCCESS;
+#else
+    return false;
+#endif
+}
+
 export bool allowedOrigin(std::string_view caller, const fs::path& root, const fs::path& program) {
     constexpr std::string_view prefix = "chrome-extension://";
     if (!caller.starts_with(prefix) || caller.size() != prefix.size() + 33 || caller.back() != '/') return false;
@@ -510,6 +521,16 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
         }
         selection = firefox ? folder / "manifest.json" : folder;
     }
+#ifdef _WIN32
+    if (packagedMsix()) {
+        wchar_t* raw = nullptr;
+        std::size_t length = 0;
+        if (_wdupenv_s(&raw, &length, L"LOCALAPPDATA") || !raw || !length)
+            return {Result::error};
+        std::unique_ptr<wchar_t, decltype(&std::free)> local(raw, std::free);
+        program = fs::path(raw) / "Microsoft" / "WindowsApps" / "rivulo.exe";
+    }
+#endif
     auto path = fs::absolute(program).u8string();
     nlohmann::json doc = nlohmann::json::object();
     doc["name"] = host;

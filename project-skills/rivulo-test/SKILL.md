@@ -48,6 +48,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - 打包及 Pages 脚本使用 Python 3.11+。桌面版本核对 [mcpp.toml](../../mcpp.toml)、关于页和 MCP。按 [Desktop 工作流](../../.github/workflows/desktop.yml) 在各目标系统构建并执行 `python scripts/package.py`。从发行目录外启动，检查引擎、扩展和窗口生命周期。
 - Windows 使用 [HuxerUI 安装向导](../../packaging/windows/CMakeLists.txt)，保留项目 ID 和升级 GUID。仅在 GitHub 托管的临时运行器静默安装、核对 ZIP 内容、启动和卸载。
 - 变更 Windows 打包时核对[签名策略](../../docs/code-signing.md)。普通打包后运行 `python -B tests/windows_signing.py` 检查 XML、WiX 引擎和未签名文件拒绝流程。正式签名须单独审批。
+- Store MSIX 包用 `python scripts/package_msix.py` 单独生成（未签名 `.msix`，商店代签），核对默认标识与 Partner Center 产品标识一致，并用自签测试副本和 WACK 验证安装、原生通信别名拉起和卸载。
 - 桌面安装包保留固定版本的离线扩展，发行附件不再上传扩展 ZIP。x86 发行文件名用 `x86_64`，保留 dpkg 和 APT 原生架构字段及历史文件名兼容。
 - 发布前核对构建提交、附件清单、SHA-256、引擎对应源码与许可。用 [publish_pages.py](../../scripts/publish_pages.py) 的 `verify` 校验发行目录，0.1.6 及更早桌面版仍需核对两份扩展 ZIP。
 - [Pages 工作流](../../.github/workflows/pages.yml) 从最新正式版重建，也可从 main 手动触发。公开下载的 DEB、RPM 与 Release 逐字节一致，DNF 软件源另用签名副本。用隔离缓存和密钥环验证 `InRelease`、`repomd.xml.asc`、RPM 与校验清单签名。私钥不得进入日志或站点。

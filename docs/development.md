@@ -55,6 +55,7 @@ Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定
 
 - Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。仅 MSI 额外包含 `rivulo.msi-install` 标记，防止便携版启动安装器。
   常规构建不签名。SignPath 获批后按 [Code signing policy](code-signing.md) 单独构建 Windows 签名包，发布说明附上政策链接。
+- Microsoft Store 的 MSIX 版用 `python scripts/package_msix.py` 从 Release 构建生成未签名包（输出在 `target/dist-msix/`，商店过审后由微软代签）。默认使用已预留的 `farna.Rivulo` 标识，Publisher 和发布者显示名须与 Partner Center 产品标识一致，版本号末段补 `.0`。清单声明 `runFullTrust` 和受限能力 `unvirtualizedResources` 并关闭注册表与 AppData 写入虚拟化，让包外浏览器能读到 Native Messaging 注册表和宿主 JSON；JSON 的 `path` 指向 `windows.appExecutionAlias` 声明的 `rivulo.exe` 别名，避免 WindowsApps 路径权限和版本更新后路径失效。MSIX 包内 `Lib-DesktopUpdater` 返回外部托管，客户端不原地自更新。商店提交时须在表单里填写 `unvirtualizedResources` 的理由（仅用于浏览器本机通信注册和共享本机配置目录）。本地测试需另用 Subject 与该 Publisher 完全相同的自签证书签名副本后安装，测完移除证书和测试包。
 - 安装包仍内置离线扩展。独立 ZIP 和商店包由[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)生成。仅在更新随包版本时，在子模块中检出已验证的扩展提交，核对本机协议、资源清单与扩展 ID，并提交更新后的子模块指针。
 - 仅升级引擎时执行 `python scripts/fetch_engine.py --update`，核对清单差异、实际版本并重新运行集成测试。每次发行都要提供对应的引擎源码、构建脚本和[第三方许可](../THIRD-PARTY-NOTICES.md)。
 
