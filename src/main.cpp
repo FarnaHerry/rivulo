@@ -259,10 +259,10 @@ int main(int argc, char** argv) try {
         }
         return rivulo::ui::run(exe, instance.root, downloads(), program);
     }
-    if (argc == 2 && (arg(1) == "--browser-capture" || arg(1) == "--browser-open")) {
+    if (argc == 2 && (arg(1) == "--browser-capture" || arg(1) == "rivulo://capture" || arg(1) == "--browser-open")) {
         rivulo::DesktopInstance instance(stateDirectory(), true);
         if (instance.root.empty()) return 0;
-        return rivulo::ui::run(exe, instance.root, downloads(), program, arg(1) == "--browser-capture");
+        return rivulo::ui::run(exe, instance.root, downloads(), program, arg(1) != "--browser-open");
     }
     if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
     if (arg(1).starts_with("chrome-extension://")) {

@@ -17,7 +17,7 @@ int main() {
     mcpp::rerun_if_changed("resources/images/edge.png");
     mcpp::rerun_if_changed("resources/images/chromium.png");
     mcpp::rerun_if_changed("resources/images/firefox.png");
-    mcpp::rerun_if_changed("resources/strings/default.properties");
-    mcpp::rerun_if_changed("resources/strings/zh.properties");
+    mcpp::rerun_if_changed("resources/strings/common.properties");
+    mcpp::rerun_if_changed("resources/strings-zh/common.properties");
     return huxerui::rules::configure({.resources = "resources"}) ? 0 : 1;
 }

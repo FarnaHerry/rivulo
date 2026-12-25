@@ -122,6 +122,7 @@ public:
         // Never forward arbitrary options such as execution hooks or output paths.
         static const std::set<std::string> allowed{
             "max-download-limit", "all-proxy", "referer", "user-agent", "checksum",
+            "load-cookies",
             "select-file", "media", "media-format", "media-video", "media-audio",
             "media-subtitles", "media-record-time", "max-tries", "timeout", "retry-wait", "min-split-size",
             "seed-time", "bt-max-peers", "bt-max-uploads-per-torrent", "bt-first-last-piece-first",
@@ -143,6 +144,17 @@ public:
                     throw std::invalid_argument("Connections must be 1-64");
                 options["split"] = value;
                 options["max-connection-per-server"] = value;
+            } else if (key == "load-cookies") {
+                if (!url.starts_with("http://") && !url.starts_with("https://"))
+                    throw std::invalid_argument("Cookies only apply to HTTP(S) downloads");
+                if (value.find_first_of("\r\n") != std::string::npos)
+                    throw std::invalid_argument("Invalid option value");
+                fs::path cookiePath(std::u8string(value.begin(), value.end()));
+                auto st = fs::symlink_status(cookiePath);
+                if (!cookiePath.is_absolute() || !fs::is_regular_file(st) ||
+                    fs::file_size(cookiePath) > 8 * 1024 * 1024)
+                    throw std::invalid_argument("Invalid cookie file path");
+                options[key] = utf8(cookiePath.lexically_normal());
             } else if (allowed.contains(key)) {
                 if (value.find_first_of("\r\n") != std::string::npos)
                     throw std::invalid_argument("Invalid option value");

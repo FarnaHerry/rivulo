@@ -577,6 +577,92 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(torrent.exists())
         self.assertFalse(self.dest.with_name("seed.bin").exists())
 
+    def test_cookies_and_redirect(self):
+        received = []
+        payload = b"private-release-body" * 100
+
+        class Cdn(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                received.append(("cdn", self.headers.get("Cookie"), self.path))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        class Auth(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                cookie = self.headers.get("Cookie")
+                received.append(("auth", cookie, self.path))
+                if cookie and "user_session=rivulo-secret" in cookie:
+                    self.send_response(302)
+                    self.send_header("Location", f"http://localhost:{cdn.server_port}/signed-asset")
+                    self.end_headers()
+                else:
+                    self.send_error(404)
+
+        cdn = ThreadingHTTPServer(("127.0.0.1", 0), Cdn)
+        auth = ThreadingHTTPServer(("127.0.0.1", 0), Auth)
+        self.addCleanup(cdn.server_close)
+        self.addCleanup(auth.server_close)
+        threading.Thread(target=cdn.serve_forever, daemon=True).start()
+        threading.Thread(target=auth.serve_forever, daemon=True).start()
+        self.addCleanup(cdn.shutdown)
+        self.addCleanup(auth.shutdown)
+
+        state = self.dest.parent / "state"
+        jar = self.dest.with_name("cookies.txt")
+        jar.write_text("# Netscape HTTP Cookie File\n"
+                       "#HttpOnly_127.0.0.1\tFALSE\t/\tFALSE\t0\tuser_session\trivulo-secret\n",
+                       encoding="utf8")
+        private_url = f"http://127.0.0.1:{auth.server_port}/private/release/asset.bin"
+        out_task = self.dest.with_name("task-cookie.bin")
+        out_site = self.dest.with_name("site-cookie.bin")
+        out_anon = self.dest.with_name("anon.bin")
+
+        with QueueClient(state) as client:
+            # 1) Without cookies, private endpoint returns 404.
+            client.send("add", url=private_url, path=str(out_anon), options={"max-tries": "1"})
+            client.until(id=1, status="failed")
+            # 2) Explicit per-task load-cookies works and does not leak to localhost redirect target.
+            received.clear()
+            client.send("add", url=private_url, path=str(out_task),
+                        options={"load-cookies": str(jar), "max-tries": "1"})
+            client.until(id=2, status="complete")
+            self.assertEqual(out_task.read_bytes(), payload)
+            self.assertTrue(any(host == "auth" and c and "user_session=rivulo-secret" in c
+                                for host, c, _ in received))
+            self.assertTrue(any(host == "cdn" and c is None for host, c, _ in received))
+            # 3) Missing cookie file is rejected cleanly.
+            client.send("add", url=private_url, path=str(self.dest.with_name("bad-cookie.bin")),
+                        options={"load-cookies": str(jar.with_name("missing.txt"))})
+            client.until(id=3, status="failed")
+
+        # 4) Site-level cookie file matches automatically without persisting its path in rivulo.db.
+        site_dir = state / "cookies"
+        site_dir.mkdir(parents=True)
+        (site_dir / "127.0.0.1.txt").write_bytes(jar.read_bytes())
+        received.clear()
+        with QueueClient(state) as client:
+            # Consume replayed history before checking the site-cookie download.
+            client.until(id=1, status="failed")
+            client.until(id=2, status="complete")
+            client.until(id=3, status="failed")
+            client.send("add", url=private_url, path=str(out_site), options={"max-tries": "1"})
+            client.until(id=4, status="complete")
+        self.assertEqual(out_site.read_bytes(), payload)
+        self.assertTrue(any(host == "auth" and c and "user_session=rivulo-secret" in c
+                            for host, c, _ in received))
+        self.assertTrue(any(host == "cdn" and c is None for host, c, _ in received))
+        with closing(sqlite3.connect(state / "rivulo.db")) as db:
+            saved = json.loads(db.execute("SELECT payload FROM tasks WHERE id=4").fetchone()[0])
+            self.assertNotIn("load-cookies", saved["options"])
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

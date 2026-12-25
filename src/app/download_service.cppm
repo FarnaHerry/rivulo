@@ -3,6 +3,7 @@ export module rivulo.download_service;
 import std;
 import rivulo.inbox;
 export import rivulo.aria2.engine;
+export import rivulo.cookie_repository;
 export import rivulo.task_repository;
 
 namespace rivulo {
@@ -45,6 +46,7 @@ export struct Change {
     bool removalFailed = false;
     bool captureExpired = false;
     std::optional<EngineReport> engine;
+    std::optional<std::vector<CookieSite>> cookies;
 };
 
 // All engine calls and mutable task data belong to one worker. The sink is
@@ -63,6 +65,7 @@ export class DownloadService {
     bool inboxFailed_ = false;
     Preferences prefs_;
     SettingsRepository settings_{root_};
+    CookieRepository cookies_{root_};
     Preferences saved_;
     std::optional<std::chrono::steady_clock::time_point> saveAt_;
     std::optional<inbox::Link> proposal_, browser_;
@@ -143,7 +146,15 @@ export class DownloadService {
     void launch(Download& task) {
         task.files.clear();
         try {
-            task.gid = engine().start(task.url, task.path, task.gid, task.options);
+            auto options = task.options;
+            if (!options.contains("load-cookies") &&
+                (task.url.starts_with("http://") || task.url.starts_with("https://"))) {
+                if (auto matched = cookies_.match(task.url)) {
+                    auto bytes = matched->u8string();
+                    options["load-cookies"] = std::string(bytes.begin(), bytes.end());
+                }
+            }
+            task.gid = engine().start(task.url, task.path, task.gid, options);
             task.status = {};
         } catch (const std::exception& ex) {
             task.status.state = State::failed;
@@ -356,6 +367,7 @@ export class DownloadService {
                 sink_({.preferences = Preferences{}});
                 sink_({.error = ex.what()});
             }
+            sink_({.cookies = cookies_.list()});
         }
         tasks_ = store_->load();
         for (auto& [id, row] : tasks_) {
@@ -450,6 +462,20 @@ public:
 
     void engineCommand(EngineCommand command) {
         post([this, command] { manageEngine(command); });
+    }
+
+    void importCookies(std::string host, fs::path source) {
+        post([this, host = std::move(host), source = std::move(source)] {
+            cookies_.importFile(host, source);
+            sink_({.cookies = cookies_.list()});
+        });
+    }
+
+    void removeCookies(std::string host) {
+        post([this, host = std::move(host)] {
+            cookies_.remove(host);
+            sink_({.cookies = cookies_.list()});
+        });
     }
 
     void openFromSystem(std::string item) {

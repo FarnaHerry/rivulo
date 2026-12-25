@@ -20,7 +20,7 @@ mcpp build
 mcpp run
 ```
 
-- [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.8.0 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
+- [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.9.0 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
 

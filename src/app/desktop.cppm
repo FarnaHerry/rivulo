@@ -236,7 +236,7 @@ export bool launch(const fs::path& program, bool capture) {
 #ifdef _WIN32
     STARTUPINFOW si{sizeof(STARTUPINFOW)};
     PROCESS_INFORMATION pi{};
-    auto command = L"\"" + program.wstring() + (capture ? L"\" --browser-capture" : L"\" --browser-open");
+    auto command = L"\"" + program.wstring() + (capture ? L"\" rivulo://capture" : L"\" --browser-open");
     if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
                         CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi))
         return false;
@@ -253,7 +253,11 @@ export bool launch(const fs::path& program, bool capture) {
         return false;
     }
     auto file = program.string();
+#ifdef __APPLE__
     std::string mode = capture ? "--browser-capture" : "--browser-open";
+#else
+    std::string mode = capture ? "rivulo://capture" : "--browser-open";
+#endif
     char* args[]{file.data(), mode.data(), nullptr};
 #ifdef __APPLE__
     auto env = *_NSGetEnviron();

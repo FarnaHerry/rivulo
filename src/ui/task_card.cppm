@@ -134,7 +134,7 @@ View TaskCard(InfoPtr info, LiveTask live, View actions) {
         TaskBadge(live, style, tint),
       }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
       Theme(ThemeDefinition{}.Set(ProgressBarStyle{
-          .height = 5, .track_color = c.outline, .indicator_color = style.accent, .corner_radius = 2.5F}),
+          .height = 5, .track_color = c.outline, .indicator = style.accent, .corner_radius = 2.5F}),
           TaskProgress(live)),
       Row {
         TaskMetrics(live, style.accent).With(Grow()),

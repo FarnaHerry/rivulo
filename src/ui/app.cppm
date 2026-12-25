@@ -44,7 +44,8 @@ const auto& icon = ::app::images::rivulo;
 using Fields = std::map<std::string, TextEditingValue>;
 
 struct Draft {
-  huxerui::State<TextEditingValue> url{TextEditingValue{}}, name{TextEditingValue{}}, mirrors{TextEditingValue{}};
+  huxerui::State<TextEditingValue> url{TextEditingValue{}}, name{TextEditingValue{}}, mirrors{TextEditingValue{}},
+      cookies{TextEditingValue{}};
   huxerui::State<bool> advanced{false};
   huxerui::State<Fields> fields{Fields{}};
   huxerui::State<std::size_t> mode{0}, format{0};
@@ -62,6 +63,8 @@ struct Model {
   fs::path capture, suggestedName;
   std::uint64_t browserSize = 0;
   bool standalone = false;
+  huxerui::State<bool> capturing{false};
+  huxerui::State<std::shared_ptr<Model>> inlineReview{std::shared_ptr<Model>{}};
   fs::path activeOffer;
   std::optional<WindowHandle> reviewWindow;
   bool systemRequest() const {
@@ -114,6 +117,8 @@ struct Model {
   huxerui::State<bool> associating{false};
   huxerui::State<desktop::Associations> handlers{desktop::Associations{}};
   huxerui::State<bool> checkingHandlers{false};
+  huxerui::State<std::vector<CookieSite>> cookies{std::vector<CookieSite>{}};
+  huxerui::State<TextEditingValue> cookieHost{TextEditingValue{}};
   std::chrono::steady_clock::time_point revealUntil{};
 
   void change(auto mutation) {
@@ -242,7 +247,7 @@ View DraftField(huxerui::State<TextEditingValue> value, std::string label,
 
 [[huxerui::composable]]
 View NewTask(ModelPtr model) {
-  auto [url, name, mirrors, advanced, fields, mode, format] = model->draft;
+  auto [url, name, mirrors, cookies, advanced, fields, mode, format] = model->draft;
   const bool captured = model->standalone;
   const std::vector<std::string> modes{"auto", "file", "hls", "dash"};
   const std::vector<std::string> formats{"mp4", "mkv"};
@@ -313,6 +318,20 @@ View NewTask(ModelPtr model) {
             OptionField(fields, "all-proxy", UseString(msg::proxy)),
             OptionField(fields, "user-agent", "User-Agent"),
             OptionField(fields, "referer", "Referer"),
+            Row {
+              DraftField(cookies, UseString(msg::cookieFile), UseString(msg::cookieHint)).With(Grow()),
+              Button(UseString(msg::cookiePick)).With(pickerFrame, Background(c.primary_container), Foreground(c.on_primary_container),
+                  Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model, cookies] {
+                scope.Launch([picker, model, cookies]() -> Task<void> {
+                  FilePickerFilter filter{.name = "Netscape Cookies", .extensions = {"txt"}};
+                  auto file = co_await picker->OpenFileAsync(std::move(filter));
+                  if (file && file->AsFile()) {
+                    cookies = TextEditingValue::FromText(file->AsFile()->Path());
+                    model->grants.push_back(*file);
+                  }
+                });
+              }),
+            }.With(Spacing(12), CrossAlign(CrossAxisAlignment::End)),
             OptionField(fields, "select-file", UseString(msg::fileIds)),
             Row {
               Column {
@@ -336,13 +355,13 @@ View NewTask(ModelPtr model) {
       Row {
         Spacer(),
         captured ? View(Theme(ThemeDefinition{}.Set(ButtonStyle{
-            .background = c.surface, .label_style = {Font::System(14), c.on_surface_variant},
+            .normal = {.background = c.surface}, .label_style = {Font::System(14), c.on_surface_variant},
             .indication = feedback(c.primary)}),
           Button(UseString(msg::cancel)).OnClick([model] {
             if (model->window && !model->capture.empty()) model->window->Close();
           }))) : View{},
         Theme(ThemeDefinition{}.Set(ButtonStyle{
-            .background = c.background, .label_style = {Font::System(14), c.on_surface},
+            .normal = {.background = c.background}, .label_style = {Font::System(14), c.on_surface},
             .indication = feedback(c.primary)}),
           Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
               model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
@@ -377,6 +396,7 @@ View NewTask(ModelPtr model) {
               return;
             }
             options["mirrors"] = mirrors->text;
+            if (!cookies->text.empty()) options["load-cookies"] = cookies->text;
             options["media"] = modes[mode.Get()];
             options["media-format"] = formats[format.Get()];
           }
@@ -455,6 +475,9 @@ View TaskDetails(ModelPtr model) {
             ? View(field(UseString(msg::taskConnections), std::to_string(s.connections))) : View{},
         field(UseString(msg::taskPath), displayPath(row.knownOutput() ? row.path : row.path.parent_path())),
         field(UseString(msg::taskSource), displaySource(row.url)),
+        row.options.contains("load-cookies") && !row.options.at("load-cookies").empty()
+            ? View(field(UseString(msg::taskCookies), displayPath(asPath(row.options.at("load-cookies")).filename())))
+            : View{},
         row.gid.empty() ? View{} : View(field("GID", row.gid)),
         s.state == Status::failed && !s.errorCode.empty() ? View(field(UseString(msg::taskError), s.errorCode)) : View{},
       }.With(Padding(railGutter), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch)),
@@ -483,11 +506,12 @@ View RemoveTask(ModelPtr model) {
     Row {
       Spacer(),
       Theme(ThemeDefinition{}.Set(ButtonStyle{
-          .background = c.background, .label_style = {Font::System(14), c.on_surface},
+          .normal = {.background = c.background}, .label_style = {Font::System(14), c.on_surface},
           .indication = feedback(c.primary)}),
         Button(UseString(msg::cancel)).OnClick([model] { model->requestRemoval(); })),
       Theme(ThemeDefinition{}.Set(ButtonStyle{
-          .background = erase ? c.error : c.primary, .label_style = {Font::System(14), erase ? c.surface : c.on_primary}}),
+          .normal = {.background = erase ? c.error : c.primary},
+          .label_style = {Font::System(14), erase ? c.surface : c.on_primary}}),
         Button(UseString(erase ? msg::deleteConfirm : msg::removeOnly)).OnClick([model, id, erase] {
           if (model->removing.Get() != id || model->deleteFiles.Get() != erase) return;
           model->requestRemoval();
@@ -581,7 +605,7 @@ ThemeAction UseThemeAction(ModelPtr model) {
     model->revealUntil = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double>(motion.slow + motion.fast));
     scene.RunFromCurrentInteraction(
-        TransitionSpec{CircularRevealTransition{}, TweenSpec{motion.slow, Easing::EaseInOut}}, apply);
+        Transition{CircularRevealTransition{}, TweenSpec{motion.slow, Easing::EaseInOut}}, apply);
   };
 }
 
@@ -1143,11 +1167,58 @@ View AboutSettings(ModelPtr model) {
 }
 
 [[huxerui::composable]]
+View CookieSettings(ModelPtr model) {
+  const auto& c = UseTheme().colors;
+  auto picker = UseService<FilePicker>();
+  auto scope = UseTaskScope();
+  const auto sites = model->cookies.Get();
+  auto removeLabel = UseString(msg::cookieRemove);
+  auto entriesLabel = UseString(msg::cookieEntries);
+  std::vector<View> items;
+  if (sites.empty()) {
+    items.push_back(Text(UseString(msg::cookieEmpty)).With(FontSize(13), Foreground(c.on_surface_variant)));
+  } else {
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+      if (i > 0) items.push_back(rule(c));
+      const auto& site = sites[i];
+      items.push_back(Row {
+        Text(site.host).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis).With(Grow(), FontSize(14)),
+        Text(std::to_string(site.count) + " " + entriesLabel).With(FontSize(13), Foreground(c.on_surface_variant)),
+        Button(removeLabel).OnClick([host = site.host] { service->removeCookies(host); }),
+      }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Center)).Key(site.host));
+    }
+  }
+  return panel(UseString(msg::siteCookies), Glyph::link, Column {
+    Text(UseString(msg::siteCookiesHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
+    Row {
+      DraftField(model->cookieHost, UseString(msg::cookieDomain), UseString(msg::cookieDomainHint)).With(Grow()),
+      Button(UseString(msg::cookieImport)).With(Frame{.height = 36}, Background(c.primary_container),
+          Foreground(c.on_primary_container), Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model] {
+        scope.Launch([picker, model]() -> Task<void> {
+          FilePickerFilter filter{.name = "Netscape Cookies", .extensions = {"txt"}};
+          auto file = co_await picker->OpenFileAsync(std::move(filter));
+          if (file && file->AsFile()) {
+            model->grants.push_back(*file);
+            service->importCookies(model->cookieHost->text, asPath(file->AsFile()->Path()));
+          }
+        });
+      }),
+    }.With(Spacing(10), CrossAlign(CrossAxisAlignment::End)),
+    rule(c),
+    Column(std::move(items)).With(Spacing(8), CrossAlign(CrossAxisAlignment::Stretch)),
+  }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch)), c);
+}
+
+[[huxerui::composable]]
 View SettingsContent(ModelPtr model, SettingsPage page) {
   switch (page) {
     case SettingsPage::general: return GeneralSettings(model);
     case SettingsPage::downloads: return DownloadSettings(model);
     case SettingsPage::network:
+      return Column {
+        EngineSettings(model, page),
+        CookieSettings(model),
+      }.With(Spacing(14), CrossAlign(CrossAxisAlignment::Stretch));
     case SettingsPage::bt:
     case SettingsPage::ed2k: return EngineSettings(model, page);
     case SettingsPage::about: return AboutSettings(model);
@@ -1660,11 +1731,9 @@ View Desktop(ModelPtr model) {
       }
     };
   }, completed, failed, saveError, removeError, captureExpired, reviewFailed, blocked);
-  UseTray(model);
   bool tray = app.SystemTray().IsAvailable();
   Lifecycle([window, tray] {
     if (!tray) window.Show();
-    else if (std::exchange(startup.background, false)) window.Hide();
   }, tray);
   // Minimize stays native, including requests from the Windows taskbar.
   window.OnCloseRequest([window, model, app, scope] {
@@ -1735,11 +1804,83 @@ View BrowserReview(ModelPtr model) {
   return NewTask(model);
 }
 
+void finishInlineCapture(const ModelPtr& target, ApplicationHandle app, bool allowHide = true) {
+  if (!target->capturing.Get()) return;
+  if (auto review = target->inlineReview.Get()) {
+    review->leaveForm(true);
+    target->inlineReview = std::shared_ptr<Model>{};
+  }
+  target->activeOffer.clear();
+  target->capturing = false;
+  if (target->window && target->window->IsOpen()) {
+    auto window = *target->window;
+    if (allowHide && app.SystemTray().IsAvailable()) window.Hide();
+    (void)window.SetMinimumSize(windowOptions.minimum_size);
+    (void)window.SetClientSize(windowOptions.initial_size);
+  }
+}
+
+[[huxerui::composable]]
+View InlineReviewBody(ModelPtr review) {
+  UseWindowToasts(review);
+  return NewTask(review);
+}
+
+[[huxerui::composable]]
+View InlineReview(ModelPtr model) {
+  auto window = UseWindow();
+  auto app = UseApplication();
+  auto review = model->inlineReview.Get();
+  auto resized = UseState(false);
+  Lifecycle([model, window, resized] {
+    model->window = window;
+    if (resized.Get()) return;
+    resized = true;
+    (void)window.SetMinimumSize(Size{440, 342});
+    (void)window.SetClientSize({editorWidth, editorHeight});
+  });
+  window.OnCloseRequest([model, app] {
+    if (model->quitting) return false;
+    if (!app.SystemTray().IsAvailable()) {
+      if (auto active = model->inlineReview.Get()) active->leaveForm(true);
+      model->quitting = true;
+      app.Quit();
+      return true;
+    }
+    finishInlineCapture(model, app, true);
+    return true;
+  });
+  window.OnShortcut(Key::Escape, {}, [model, window] {
+    if (!model->capturing.Get()) return false;
+    window.Close();
+    return true;
+  });
+  if (review) {
+    review->window = window;
+    return InlineReviewBody(review).Key("inline-review");
+  }
+  const auto& c = UseTheme().colors;
+  return Column {
+    WindowTitleBar {
+      Row {
+        Image(icon).With(Frame{26, 26}),
+        Head(UseString(msg::browserDownload), 16, c.on_surface).With(Grow()),
+      }.With(Spacing(10), Grow(), CrossAlign(CrossAxisAlignment::Center)),
+    }.With(Frame{.height = editorTitleHeight}, Padding(EdgeInsets::Symmetric(18, 0)),
+           CrossAlign(CrossAxisAlignment::Center)),
+    rule(c),
+    Column {
+      Text(UseString(msg::loading)).With(FontSize(14), Foreground(c.on_surface_variant)),
+    }.With(Grow(), MainAlign(MainAxisAlignment::Center), CrossAlign(CrossAxisAlignment::Center)),
+  }.With(Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+}
+
 [[huxerui::composable]]
 View Root(ModelPtr model) {
+  if (!model->standalone) UseTray(model);
   const auto mode = model->appearance.Get();
   bool dark = isDark(mode, UseSystemThemeBrightness());
-  auto theme = dark ? FlatDarkThemeSpec() : FlatLightThemeSpec();
+  auto theme = dark ? HuxerDarkThemeSpec() : HuxerLightThemeSpec();
   auto& c = theme.colors;
   c.primary = dark ? Color::Rgb(94, 196, 255) : Color::Rgb(14, 104, 208);
   c.on_primary = dark ? Color::Rgb(4, 32, 63) : Color::White();
@@ -1755,14 +1896,17 @@ View Root(ModelPtr model) {
   c.on_surface_variant = dark ? Color::Rgb(157, 177, 192) : Color::Rgb(87, 106, 124);
   c.outline = dark ? Color::Rgb(47, 61, 72) : Color::Rgb(224, 230, 235);
   theme.shapes.large = 14;
-  auto definition = FlatThemeDefinition(theme);
-  if (model->standalone) {
+  auto definition = HuxerThemeDefinition(theme);
+  const bool compact = model->standalone || model->capturing.Get();
+  if (compact) {
     // Leave the cancel, return and start buttons visible during validation.
     definition.Set(ToastStyle{
-        .background = c.inverse_surface, .text_style = {Font::System(14), c.inverse_on_surface},
+        .surface = {.background = c.inverse_surface, .corner_radii = CornerRadii{8.0F}},
+        .text_style = {Font::System(14), c.inverse_on_surface},
         .viewport_padding = {.top = 16, .right = 16, .bottom = 64, .left = 16}});
   }
-  return Theme {definition, model->standalone ? BrowserReview(model) : Desktop(model)};
+  return Theme {definition, model->standalone ? BrowserReview(model) :
+      model->capturing.Get() ? InlineReview(model) : Desktop(model)};
 }
 
 View WindowContent(ModelPtr model) {
@@ -1774,8 +1918,7 @@ View WindowContent(ModelPtr model) {
 
 View App() { return WindowContent(UseService<Model>()); }
 
-void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
-  // The editor owns a separate draft, independent of the main window's lifetime.
+ModelPtr makeReviewModel(const ModelPtr& target, const Change& change) {
   auto review = std::make_shared<Model>();
   review->standalone = true;
   review->loaded = true;
@@ -1786,6 +1929,12 @@ void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
   review->suggestedName = change.suggestedName;
   review->browserSize = change.browserSize;
   review->begin(change.proposed);
+  return review;
+}
+
+void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
+  // The editor owns a separate draft, independent of the main window's lifetime.
+  auto review = makeReviewModel(target, change);
   try {
     auto window = app.OpenWindow([review] { return WindowContent(review); }, WindowOptions{
         .title = "Rivulo", .initial_size = {editorWidth, editorHeight}, .minimum_size = Size{440, 342},
@@ -1816,6 +1965,12 @@ const Application application{
           model->updates.bind(startup.packaged);
           context.Provide(model);
           auto app = UseApplication();
+          const auto& initial = app.StartupActivation();
+          const bool urlCapture = initial && std::holds_alternative<UrlActivation>(*initial) &&
+              std::get<UrlActivation>(*initial).url.Scheme() == "rivulo" &&
+              std::get<UrlActivation>(*initial).url.Authority() == std::optional<std::string_view>{"capture"};
+          if (std::exchange(startup.background, false) || urlCapture)
+            model->capturing = true;
           auto tray = app.SystemTray();
           auto show = [model, app] { showDesktop(model, app); };
           tray.OnActivate(show);
@@ -1850,6 +2005,8 @@ const Application application{
                       else target->toast(info.error);
                     }
                     target->engine = info;
+                  } else if (change.cookies) {
+                    target->cookies = std::move(*change.cookies);
                   } else if (change.captureExpired) {
                     target->toast(target->captureExpired);
                   } else if (change.preferences) {
@@ -1875,22 +2032,33 @@ const Application application{
                       target->begin(change.proposed);
                     } else if (change.capture.empty()) target->proposed = change.proposed;
                     else if (!target->quitting) {
-                      openReview(target, change, app);
-                      scope.Launch([weak, capture = change.capture]() -> Task<void> {
-                        co_await Delay(std::chrono::milliseconds(100));
-                        auto target = weak.lock();
-                        if (!target || target->quitting || target->activeOffer != capture || !target->reviewWindow) co_return;
-                        auto window = *target->reviewWindow;
-                        if (window.IsOpen() && window.LifecycleState() != WindowLifecycleState::Active) {
-                          bool raised = window.SetAlwaysOnTop(true);
-                          window.Activate();
-                          if (raised) window.SetAlwaysOnTop(false);
-                        }
-                      });
+                      if (target->capturing.Get() && !target->inlineReview.Get()) {
+                        auto review = makeReviewModel(target, change);
+                        review->window = target->window;
+                        target->activeOffer = change.capture;
+                        target->inlineReview = review;
+                      } else {
+                        openReview(target, change, app);
+                        scope.Launch([weak, capture = change.capture]() -> Task<void> {
+                          co_await Delay(std::chrono::milliseconds(100));
+                          auto target = weak.lock();
+                          if (!target || target->quitting || target->activeOffer != capture || !target->reviewWindow) co_return;
+                          auto window = *target->reviewWindow;
+                          if (window.IsOpen() && window.LifecycleState() != WindowLifecycleState::Active) {
+                            bool raised = window.SetAlwaysOnTop(true);
+                            window.Activate();
+                            if (raised) window.SetAlwaysOnTop(false);
+                          }
+                        });
+                      }
                     }
                   } else if (!change.capture.empty()) {
-                    if (target->activeOffer == change.capture && target->reviewWindow && target->reviewWindow->IsOpen())
-                      target->reviewWindow->Close();
+                    if (target->activeOffer == change.capture) {
+                      if (target->capturing.Get() && target->inlineReview.Get())
+                        finishInlineCapture(target, app, true);
+                      else if (target->reviewWindow && target->reviewWindow->IsOpen())
+                        target->reviewWindow->Close();
+                    }
                   }
                   else target->toast(change.saveFailed ? target->saveError + " · " + change.error : change.error);
                 });

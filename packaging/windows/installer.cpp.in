@@ -1,6 +1,6 @@
 @wizard_helpers@
-View InstallerMark(Color, Color) {
-  return Image(installer::images::rivulo).With(Frame{64.0F, 64.0F});
+View InstallerBadge(const ThemeSpec&) {
+  return Image(installer::images::rivulo).With(Frame{.width = 44.0F, .height = 44.0F});
 }
 
 constexpr float captionHeight = 40.0F;
@@ -9,8 +9,6 @@ auto BelowCaption(EdgeInsets insets) {
   insets.top += captionHeight;
   return Padding(insets);
 }
-
-auto BelowCaption(float inset) { return BelowCaption(EdgeInsets::All(inset)); }
 
 @wizard_content@
 View InstallerPage() {
@@ -26,7 +24,7 @@ View InstallerPage() {
     Column {
       WindowTitleBar {
         Image(installer::images::rivulo).With(Frame{24.0F, 24.0F}),
-        Text("@PROJECT_NAME@").Style({Font::System(15).WithWeight(FontWeight::SemiBold), c.on_primary}),
+        Text("@PROJECT_NAME@").Style({Font::System(15).WithWeight(FontWeight::SemiBold), c.on_surface}),
         Spacer(),
       }.With(Frame{.height = captionHeight}, Padding(EdgeInsets::Symmetric(14, 0)),
              Spacing(8), CrossAlign(CrossAxisAlignment::Center)),
@@ -40,8 +38,8 @@ const Application application{
     {
         .window = {
             .title = "@PROJECT_NAME@",
-            .initial_size = {780.0F, 500.0F + captionHeight},
-            .minimum_size = Size{720.0F, 460.0F + captionHeight},
+            .initial_size = {640.0F, 420.0F + captionHeight},
+            .minimum_size = Size{600.0F, 400.0F + captionHeight},
             .chrome_mode = WindowChromeMode::Custom,
             .title_bar_height = captionHeight,
         },

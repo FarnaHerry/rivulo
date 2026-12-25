@@ -8,7 +8,7 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 ## 框架与资源
 
 - 按[首次构建步骤](../../AGENTS.md#最低验证命令)准备 `.deps/HuxerUI`。以固定提交的 `buildtools/mcpp/README.md` 和 `skills/huxerui-app-development/SKILL.md` 为准，不改相邻仓库或生成代码。
-- [src/main.cpp](../../src/main.cpp) 负责启动，[src/ui/app.cppm](../../src/ui/app.cppm) 负责窗口、页面和状态。桌面文案放在 `resources/strings/`，同步中英文。扩展文案和图标在[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)维护。
+- [src/main.cpp](../../src/main.cpp) 负责启动，[src/ui/app.cppm](../../src/ui/app.cppm) 负责窗口、页面和状态。桌面文案放在 `resources/strings/` 和 `resources/strings-zh/`，同步中英文。扩展文案和图标在[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)维护。
 - 更换主图标时，先更新透明的 `assets/rivulo.png`，再运行 `npm install --prefix target/brand sharp@0.34.5` 和 `node scripts/render_brand.cjs`，同步 ICO、桌面和下载页图标。关于页优先使用本地项目标志，缺省用适配明暗主题的 GitHub 图标。
 
 ## 窗口与生命周期
@@ -16,7 +16,7 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 - 「关于」页通过 [updates.cppm](../../src/ui/updates.cppm) 调用 DesktopUpdater。使用应用级任务，自动检查遵守偏好并跳过 UI 冒烟模式。下载和安装分别确认，交接前复查活动任务、排队任务和下载弹窗。浏览器确认窗关闭后仍保留句柄，须用 `IsOpen()` 判断。便携版和包管理器安装不原地替换。
 
 - 使用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。Linux 在 GTK 初始化前设置程序名 `rivulo`，与窗口图标名、[桌面启动项](../../packaging/rivulo.desktop)及 hicolor 图标保持一致。
-- [Windows 安装向导](../../packaging/windows/installer.cpp.in)沿用 HuxerUI 官方模板的双栏内容、安装会话与翻译，额外提供自定义标题栏、Rivulo 图标和配色。更新框架后核对 CMake 模板分段和实际窗口。
+- [Windows 安装向导](../../packaging/windows/installer.cpp.in)沿用 HuxerUI 官方模板的安装内容、安装会话与翻译，额外提供自定义标题栏、Rivulo 图标和配色。更新框架后核对 CMake 模板分段和实际窗口。
 - 系统最小化保留任务栏入口。仅主窗口关闭时按 `closeToTray` 收至可用托盘，否则退出。普通模式隐藏窗口，轻量模式释放窗口并在唤回时重建。托盘、通知、队列和草稿由应用保留。
 - 用 `UseApplicationTaskScope` 将队列变化投递到 UI 线程。页面轮询用 `UseTaskScope`，引擎监控仅在前台且页面可见时查询，离开时取消。组合与绘制只读取已有状态。
 - 进入常规设置、窗口重新激活或用户刷新时，后台查询各文件类型的有效关联，区分未关联和查询失败。主页只在首次加载偏好时应用，托盘恢复和保存回滚不切页。

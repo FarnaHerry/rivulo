@@ -2,8 +2,8 @@
 from pathlib import Path
 import subprocess
 
-REV = "0c263e509c9ebdf51222174e546b08bf674c5c0b"  # v0.8.0
-UPDATER = "3ea94ff55c507e5bb4f879452f1226c7b6d08f8b"
+REV = "a46f561aeba05195471a8731534946593d6b187d"  # v0.9.0
+UPDATER = "1dcde48b0ebc629d43b4564bcaeed5556cfb6776"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".deps" / "HuxerUI"
 
@@ -63,11 +63,17 @@ def main():
     rules = DEST / "buildtools/mcpp/huxerui-build-rules"
     manifest = rules / "mcpp.toml"
     source = rules / "src/rules.cppm"
-    text = source.read_text("utf8")
+    text = subprocess.check_output(
+        ["git", "-C", DEST, "show", "HEAD:buildtools/mcpp/huxerui-build-rules/src/rules.cppm"], text=True
+    )
     if "import mcpp.dist.wix;" in text:
+        helper_start = text.index("// WiX harvests the whole directory.")
+        helper_end = text.index("inline bool plan_packages(", helper_start)
+        text = text[:helper_start] + text[helper_end:]
         first = text.index("        mcpp::dist::wix::options installer;")
-        last = text.index("    } else if (os == \"macos\"", first)
+        last = text.index('    } else if (os == "macos"', first)
         text = (text[:first] + text[last:]).replace("import mcpp.dist.wix;\n", "")
+    if text != source.read_text("utf8"):
         source.write_text(text, encoding="utf8", newline="\n")
     config = manifest.read_text("utf8")
     if '"dist-wix"' in config:
