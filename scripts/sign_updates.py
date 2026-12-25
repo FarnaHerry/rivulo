@@ -35,6 +35,8 @@ def sign_updates(site, key, public_key=ROOT / "packaging/update-key.txt"):
         for label, platform, arch, fmt in FORMATS:
             name = packages[label]
             path = folder / name
+            if platform == "macos" and name not in checks and not path.exists():
+                continue
             sha, size = digest(path), path.stat().st_size
             if sha != checks[name] or not size:
                 raise ValueError(f"Unexpected update package: {name}")

@@ -19,8 +19,11 @@ class ReleaseAssetsTest(unittest.TestCase):
         self.dist = self.site / "dist"
         self.dist.mkdir()
 
-    def bundle(self, version, browsers=()):
+    def bundle(self, version, browsers=(), skip_macos=False):
+        macos_name = pages.desktop_assets(version)["macOS · Apple Silicon"]
         for name in [*pages.desktop_assets(version).values(), "aria2-next-3.1.5-source.tar.gz"]:
+            if skip_macos and name == macos_name:
+                continue
             (self.dist / name).touch()
         for kind in browsers:
             manifest = {"version": "0.1.6"}
@@ -52,6 +55,11 @@ class ReleaseAssetsTest(unittest.TestCase):
     def test_reject_extension_in_new_desktop_release(self):
         with self.assertRaisesRegex(ValueError, "rivulo-extension"):
             self.bundle("0.1.7", ["browser", "firefox"])
+
+    def test_optional_macos_release(self):
+        html = self.bundle("0.1.10", skip_macos=True)
+        self.assertIn("Rivulo-0.1.10-windows-x86_64-Setup.exe", html)
+        self.assertNotIn("macos-arm64.zip", html)
 
 
 if __name__ == "__main__":

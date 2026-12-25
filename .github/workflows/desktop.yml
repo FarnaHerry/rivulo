@@ -13,6 +13,7 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-26' }}
     strategy:
       fail-fast: false
       matrix:

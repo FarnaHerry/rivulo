@@ -91,8 +91,10 @@ def verify(folder, version):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", name) or digest(folder / name) != sha:
             raise ValueError(f"Invalid release checksum for {name}")
         checks[name] = sha
-    if not set(packages.values()) <= checks.keys() or set(checks) != {p.name for p in folder.iterdir()} - {"SHA256SUMS"}:
+    required = {name for label, name in packages.items() if label != "macOS · Apple Silicon"}
+    if not required <= checks.keys() or set(checks) != {p.name for p in folder.iterdir()} - {"SHA256SUMS"}:
         raise ValueError("Incomplete release")
+    packages = {label: name for label, name in packages.items() if name in checks}
     # Through v0.1.6 both extension ZIPs accompanied each desktop release.
     if tuple(map(int, version.split("."))) <= (0, 1, 6):
         packages.update(extension_assets(folder, checks))

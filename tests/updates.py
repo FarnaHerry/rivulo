@@ -55,6 +55,16 @@ class UpdateFeed(unittest.TestCase):
                             "-inkey", self.public, "-in", payload, "-sigfile", signature], check=True)
         self.assertFalse(expected)
 
+    def test_optional_macos_package(self):
+        macos = self.folder / desktop_assets("1.2.3")["macOS · Apple Silicon"]
+        macos.unlink()
+        checks = [f"{digest(p)}  {p.name}" for p in self.folder.iterdir() if p.name != "SHA256SUMS"]
+        (self.folder / "SHA256SUMS").write_text("\n".join(checks))
+        sign_updates(self.site, self.key, self.pin)
+        feed = json.loads(self.manifest.read_bytes())
+        platforms = {(a["platform"], a["arch"]) for a in feed["assets"]}
+        self.assertEqual(platforms, {("windows", "x64"), ("linux", "x64")})
+
     def test_reject_mismatched_key_and_changed_package(self):
         wrong = self.site / "wrong.txt"
         wrong.write_bytes(base64.b64encode(bytes(32)))
