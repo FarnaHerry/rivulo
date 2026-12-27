@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 
-REV = "a46f561aeba05195471a8731534946593d6b187d"  # v0.9.0
+REV = "033d1d6f97d34412e83842c54db35da48325885f"  # v0.9.7
 UPDATER = "1dcde48b0ebc629d43b4564bcaeed5556cfb6776"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".deps" / "HuxerUI"
@@ -40,7 +40,7 @@ def main():
     # generic archive installs instead of shipping the optional extractor.
     manifest = updater / "mcpp.toml"
     text = subprocess.check_output(["git", "-C", updater, "show", "HEAD:mcpp.toml"], text=True)
-    text = (text[:text.index("[dependencies]")] + '[dependencies]\nhuxerui = { path = "../HuxerUI" }\n\n'
+    text = (text[:text.index("[dependencies]")] + '[dependencies]\nhuxerui.huxerui = { path = "../HuxerUI" }\n\n'
             + text[text.index("[targets."):])
     if text != manifest.read_text("utf8"):
         manifest.write_text(text, encoding="utf8", newline="\n")
@@ -83,36 +83,39 @@ def main():
     win_text = win_text.replace(old_flags, new_flags, 1).replace(old_script, new_script, 1)
     if win_text != win_updater.read_text("utf8"):
         win_updater.write_text(win_text, encoding="utf8", newline="\n")
-    # mcpp embeds [resources].icon as RT_GROUP_ICON 1. HUI uses this ID for
-    # both the taskbar window and the UI window, at the system's icon sizes.
-    framework = DEST / "mcpp.toml"
-    config = framework.read_text("utf8")
-    icon = '"HUXERUI_WINDOWS_APPLICATION_ICON_RESOURCE_ID=1"'
-    if icon not in config:
-        anchor = 'defines  = ["UNICODE",'
-        if anchor not in config:
-            raise RuntimeError("HuxerUI Windows build configuration changed")
-        framework.write_text(config.replace(anchor, anchor + " " + icon + ","), encoding="utf8", newline="\n")
+    # mcpp embeds [resources].icon as RT_GROUP_ICON 1. The CMake installer
+    # uses the framework's app.rc template, which assigns the icon ID 101.
+    adapter = DEST / "platform/windows/win32_adapter.cpp"
+    text = adapter.read_text("utf8")
+    if "window_class.hIcon =" not in text:
+        anchor = "    window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);"
+        if text.count(anchor) != 1:
+            raise RuntimeError("HuxerUI Windows window registration changed")
+        icons = """
+    auto icon = MAKEINTRESOURCEW(1);
+    if (!FindResourceW(window_class.hInstance, icon, RT_GROUP_ICON)) {
+      icon = MAKEINTRESOURCEW(101);
+    }
+    window_class.hIcon = static_cast<HICON>(LoadImageW(window_class.hInstance, icon, IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
+    window_class.hIconSm = static_cast<HICON>(LoadImageW(window_class.hInstance, icon, IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));"""
+        adapter.write_text(text.replace(anchor, anchor + icons), encoding="utf8", newline="\n")
     # Use the framework's CMake installer UI, not mcpp's generic bootstrapper.
     # The latter also provisions curl-for-win during ordinary app builds.
     rules = DEST / "buildtools/mcpp/huxerui-build-rules"
     manifest = rules / "mcpp.toml"
-    source = rules / "src/rules.cppm"
-    text = subprocess.check_output(
-        ["git", "-C", DEST, "show", "HEAD:buildtools/mcpp/huxerui-build-rules/src/rules.cppm"], text=True
-    )
+    source = rules / "src/packaging.cpp"
+    text = source.read_text("utf8")
     if "import mcpp.dist.wix;" in text:
-        helper_start = text.index("// WiX harvests the whole directory.")
-        helper_end = text.index("inline bool plan_packages(", helper_start)
-        text = text[:helper_start] + text[helper_end:]
-        first = text.index("        mcpp::dist::wix::options installer;")
-        last = text.index('    } else if (os == "macos"', first)
+        first = text.index("// WiX harvests the whole directory.")
+        last = text.index("bool configure_apple(", first)
         text = (text[:first] + text[last:]).replace("import mcpp.dist.wix;\n", "")
-    if text != source.read_text("utf8"):
+        text = text.replace('    if (os == "windows") return programs(configure_windows);\n', "")
         source.write_text(text, encoding="utf8", newline="\n")
     config = manifest.read_text("utf8")
     if '"dist-wix"' in config:
-        manifest.write_text(config.replace(', "dist-wix"', ''), encoding="utf8", newline="\n")
+        manifest.write_text(config.replace(' "dist-wix",', ''), encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":

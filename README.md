@@ -26,7 +26,7 @@ Windows 版本尚无 Authenticode 签名，macOS 版本未公证。详见 [Code 
 
 ## 更多文档
 
-[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
+[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建（HuxerUI v0.9.7）](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
 
 ## 许可证
 

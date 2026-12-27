@@ -1,6 +1,6 @@
 [package]
 name        = "rivulo"
-version     = "0.1.10"
+version     = "0.1.11"
 standard    = "c++23"
 description = "Rivulo desktop download manager"
 license     = "MIT"
@@ -26,9 +26,10 @@ json = "3.12.0"
 [package.metadata.huxerui]
 name = "Rivulo"
 id = "io.github.farnaherry.rivulo"
+resources = "resources"
 
 [dependencies]
-huxerui = { path = ".deps/HuxerUI" }
+huxerui.huxerui = { path = ".deps/HuxerUI" }
 Lib-DesktopUpdater = { path = ".deps/Lib-DesktopUpdater" }
 
 [targets.rivulo]

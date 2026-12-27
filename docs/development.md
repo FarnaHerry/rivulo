@@ -8,7 +8,7 @@ Rivulo 使用 C++23、[mcpp](https://github.com/mcpp-community/mcpp) 和 HuxerUI
 
 安装 mcpp、Git、Python 3.10+ 和 [GitHub CLI](https://cli.github.com/)。确认 `gh auth status` 显示已登录。打包、生成下载页及运行发行测试需要 Python 3.11+。
 
-项目通过 `mcpp.toml` 为 Windows 和 Linux 固定 LLVM 23.1.6，为 macOS 固定 LLVM 23.1.3。CI 使用 mcpp 2026.12.22.1。可用 `mcpp toolchain list` 核对项目选中的编译器。
+项目通过 `mcpp.toml` 为 Windows 和 Linux 固定 LLVM 23.1.6，为 macOS 固定 LLVM 23.1.3。CI 使用 mcpp 2026.12.24.1。可用 `mcpp toolchain list` 核对项目选中的编译器。
 
 从仓库根目录依次执行以下命令。
 
@@ -20,7 +20,7 @@ mcpp build
 mcpp run
 ```
 
-- [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.9.0 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
+- [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.9.7 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
 
@@ -54,6 +54,7 @@ Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定
 [桌面工作流](../.github/workflows/desktop.yml) 列出各平台依赖和完整命令。每个平台使用仅含一个目标构建的干净目录。Windows 和 macOS 运行 `mcpp build --release`，Linux 运行 `mcpp build --release --sysroot path:/` 链接系统 GTK。然后运行 `python scripts/package.py`，产物位于 `target/dist/`。
 
 - Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。仅 MSI 额外包含 `rivulo.msi-install` 标记，防止便携版启动安装器。
+- Windows Setup 在执行 MSI 前按已登记的安装目录检查 `rivulo.exe` 和 `engines\aria2-next.exe`。界面允许取消、重试或请求关闭，强制关闭需单独确认。静默和被动安装只请求正常退出，进程仍在运行时返回错误 32。直接运行 MSI 会绕过这项检查。
   常规构建不签名。SignPath 获批后按 [Code signing policy](code-signing.md) 单独构建 Windows 签名包，发布说明附上政策链接。
 - Microsoft Store 的 MSIX 版用 `python scripts/package_msix.py` 从 Release 构建生成未签名包（输出在 `target/dist-msix/`，商店过审后由微软代签）。默认使用已预留的 `farna.Rivulo` 标识，Publisher 和发布者显示名须与 Partner Center 产品标识一致，版本号末段补 `.0`。清单声明 `runFullTrust` 和受限能力 `unvirtualizedResources` 并关闭注册表与 AppData 写入虚拟化，让包外浏览器能读到 Native Messaging 注册表和宿主 JSON；JSON 的 `path` 指向 `windows.appExecutionAlias` 声明的 `rivulo.exe` 别名，避免 WindowsApps 路径权限和版本更新后路径失效。MSIX 包内 `Lib-DesktopUpdater` 返回外部托管，客户端不原地自更新。商店提交时须在表单里填写 `unvirtualizedResources` 的理由（仅用于浏览器本机通信注册和共享本机配置目录）。本地测试需另用 Subject 与该 Publisher 完全相同的自签证书签名副本后安装，测完移除证书和测试包。
 - 安装包仍内置离线扩展。独立 ZIP 和商店包由[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)生成。仅在更新随包版本时，在子模块中检出已验证的扩展提交，核对本机协议、资源清单与扩展 ID，并提交更新后的子模块指针。

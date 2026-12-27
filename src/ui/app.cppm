@@ -10,6 +10,8 @@ import rivulo.art;
 import app.resources;
 import rivulo.desktop;
 
+#include "theme.h"
+
 namespace rivulo::ui {
 using namespace huxerui;
 namespace msg = ::app::strings;
@@ -178,6 +180,11 @@ View Head(std::string title, float size, Color color) {
       .Style({Font::System(size).WithWeight(FontWeight::SemiBold), color});
 }
 
+SurfaceStyle secondaryAction(const ColorScheme& colors) {
+  return {.background = colors.secondary_container, .foreground = colors.on_secondary_container,
+          .shadow = Shadow{Color::Transparent()}};
+}
+
 Indication feedback(Color color) {
   auto hover = color, press = color;
   hover.alpha = 0.08F;
@@ -261,8 +268,8 @@ View NewTask(ModelPtr model) {
     Image(icon).With(Frame{26, 26}), Head(title, 16, c.on_surface).With(Grow()),
   }.With(Spacing(10), Grow(), CrossAlign(CrossAxisAlignment::Center));
   // Outlined fields reserve space above the border for the floating label.
-  // Align the picker with the bottom of the 36 dp editor, excluding that inset.
-  const Frame pickerFrame{.width = 88, .height = 36};
+  // Keep the button aligned with the outlined control below its floating label.
+  const Frame pickerFrame{.min_width = 88, .height = 40};
   return Column {
     captured ? View(WindowTitleBar {heading}.With(Frame{.height = editorTitleHeight},
         Padding(EdgeInsets::Symmetric(18, 0)), CrossAlign(CrossAxisAlignment::Center))) :
@@ -354,24 +361,20 @@ View NewTask(ModelPtr model) {
       }.With(UseScrollRail(), Grow()),
       Row {
         Spacer(),
-        captured ? View(Theme(ThemeDefinition{}.Set(ButtonStyle{
-            .normal = {.background = c.surface}, .label_style = {Font::System(14), c.on_surface_variant},
-            .indication = feedback(c.primary)}),
-          Button(UseString(msg::cancel)).OnClick([model] {
+        captured ? View(Button(UseString(msg::cancel))
+          .With(secondaryAction(c), feedback(c.primary)).OnClick([model] {
             if (model->window && !model->capture.empty()) model->window->Close();
-          }))) : View{},
-        Theme(ThemeDefinition{}.Set(ButtonStyle{
-            .normal = {.background = c.background}, .label_style = {Font::System(14), c.on_surface},
-            .indication = feedback(c.primary)}),
-          Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
-              model->capture.empty() ? msg::ignore : msg::browserResume)).OnClick([model, captured] {
+          })) : View{},
+        Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
+              model->capture.empty() ? msg::ignore : msg::browserResume))
+            .With(secondaryAction(c), feedback(c.primary)).OnClick([model, captured] {
             if (captured && model->window) {
               if (model->capture.empty()) return;
               service->dismiss(std::exchange(model->reviewing, {}), std::exchange(model->capture, {}), true);
               model->window->Close();
             }
             else model->leaveForm(true);
-          })),
+          }),
         Button(UseString(msg::start)).OnClick([=] {
           if (captured && model->capture.empty()) return;
           auto link = captured ? model->reviewing : url->text;
@@ -505,10 +508,8 @@ View RemoveTask(ModelPtr model) {
         erase ? View(Text(UseString(msg::deleteWarning)).With(Foreground(c.error), FontSize(13))) : View{},
     Row {
       Spacer(),
-      Theme(ThemeDefinition{}.Set(ButtonStyle{
-          .normal = {.background = c.background}, .label_style = {Font::System(14), c.on_surface},
-          .indication = feedback(c.primary)}),
-        Button(UseString(msg::cancel)).OnClick([model] { model->requestRemoval(); })),
+      Button(UseString(msg::cancel)).With(secondaryAction(c), feedback(c.primary))
+          .OnClick([model] { model->requestRemoval(); }),
       Theme(ThemeDefinition{}.Set(ButtonStyle{
           .normal = {.background = erase ? c.error : c.primary},
           .label_style = {Font::System(14), erase ? c.surface : c.on_primary}}),
@@ -1218,7 +1219,7 @@ View CookieSettings(ModelPtr model) {
     Text(UseString(msg::siteCookiesHint)).With(FontSize(13), Foreground(c.on_surface_variant)),
     Row {
       DraftField(model->cookieHost, UseString(msg::cookieDomain), UseString(msg::cookieDomainHint)).With(Grow()),
-      Button(UseString(msg::cookieImport)).With(Frame{.height = 36}, Background(c.primary_container),
+      Button(UseString(msg::cookieImport)).With(Frame{.height = 40}, Background(c.primary_container),
           Foreground(c.on_primary_container), Enabled(picker->CanOpenFiles())).OnClick([scope, picker, model] {
         scope.Launch([picker, model]() -> Task<void> {
           FilePickerFilter filter{.name = "Netscape Cookies", .extensions = {"txt"}};
@@ -1254,13 +1255,14 @@ View SettingsContent(ModelPtr model, SettingsPage page) {
 
 [[huxerui::composable]]
 View Settings(ModelPtr model) {
-  const auto& c = UseTheme().colors;
+  const auto& theme = UseTheme();
+  const auto& c = theme.colors;
   auto page = model->settingsPage.Get();
   const auto tab = [=](SettingsPage key, std::string label) {
     bool selected = page == key;
     return Row {
       Head(label, 14, selected ? c.primary : c.on_surface_variant),
-    }.With(Frame{.height = 36}, Grow(), CornerRadius(8), Focusable(true), feedback(c.primary),
+    }.With(Frame{.height = 40}, Grow(), CornerRadius(theme.shapes.small), Focusable(true), feedback(c.primary),
            MainAlign(MainAxisAlignment::Center), CrossAlign(CrossAxisAlignment::Center),
            Background(selected ? c.primary_container : Color::Transparent()),
            Semantics{.role = SemanticRole::Button, .label = label})
@@ -1274,7 +1276,7 @@ View Settings(ModelPtr model) {
       tab(SettingsPage::bt, "BT"),
       tab(SettingsPage::ed2k, "ED2K"),
       tab(SettingsPage::about, UseString(msg::aboutTab)),
-    }.With(Spacing(4), Padding(4), Background(c.surface), CornerRadius(12)),
+    }.With(Spacing(theme.spacing.extra_small), Padding(theme.spacing.extra_small), Background(c.surface), CornerRadius(theme.shapes.medium)),
     ScrollView {
       Column {SettingsContent(model, page)}.With(Padding(railGutter), CrossAlign(CrossAxisAlignment::Stretch)),
     }.With(UseScrollRail(), Grow()).Key(static_cast<int>(page)),
@@ -1527,7 +1529,7 @@ View TaskSearch(ModelPtr model) {
   if (!tasks.query->text.empty())
     search = std::move(search).TrailingIcon(symbol(Glyph::close), UseString(msg::clear))
         .OnTrailingIconClick([model] { model->tasks.search({}); });
-  return std::move(search).With(Frame{.width = 224});
+  return std::move(search).With(Frame{.max_width = 224}, Grow());
 }
 
 [[huxerui::composable]]
@@ -1573,7 +1575,7 @@ View TaskPager(ModelPtr model, TaskPage page) {
       if (model->prefs->pageSize == sizes[i]) return;
       go(1);
       model->change([size = sizes[i]](Preferences& p) { p.pageSize = size; });
-    }).With(Frame{.width = 92}, Semantics{.label = perPage}),
+    }).With(Frame{.width = 140}, Semantics{.label = perPage}),
     Spacer(),
     IconButton(symbol(Glyph::previous), previous)
         .With(Enabled(page.number > 1), Tooltip(previous))
@@ -1908,23 +1910,9 @@ View Root(ModelPtr model) {
   if (!model->standalone) UseTray(model);
   const auto mode = model->appearance.Get();
   bool dark = isDark(mode, UseSystemThemeBrightness());
-  auto theme = dark ? HuxerDarkThemeSpec() : HuxerLightThemeSpec();
-  auto& c = theme.colors;
-  c.primary = dark ? Color::Rgb(94, 196, 255) : Color::Rgb(14, 104, 208);
-  c.on_primary = dark ? Color::Rgb(4, 32, 63) : Color::White();
-  c.primary_container = dark ? Color::Rgb(22, 58, 96) : Color::Rgb(221, 239, 255);
-  c.on_primary_container = c.primary;
-  c.background = dark ? Color::Rgb(14, 22, 35) : Color::Rgb(243, 248, 254);
-  c.surface = dark ? Color::Rgb(23, 35, 52) : Color::White();
-  c.surface_container_low = c.surface;
-  c.surface_container = dark ? Color::Rgb(28, 42, 62) : Color::Rgb(249, 251, 255);
-  c.surface_container_high = dark ? Color::Rgb(37, 53, 75) : Color::Rgb(228, 237, 248);
-  c.surface_container_highest = dark ? Color::Rgb(45, 65, 89) : Color::Rgb(216, 229, 245);
-  c.on_surface = dark ? Color::Rgb(234, 242, 245) : Color::Rgb(26, 43, 53);
-  c.on_surface_variant = dark ? Color::Rgb(157, 177, 192) : Color::Rgb(87, 106, 124);
-  c.outline = dark ? Color::Rgb(47, 61, 72) : Color::Rgb(224, 230, 235);
-  theme.shapes.large = 14;
-  auto definition = HuxerThemeDefinition(theme);
+  auto theme = rivuloTheme(dark);
+  const auto& c = theme.colors;
+  auto definition = HuxerThemeDefinition(theme, {.glass = false});
   const bool compact = model->standalone || model->capturing.Get();
   if (compact) {
     // Leave the cancel, return and start buttons visible during validation.

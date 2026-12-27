@@ -1,6 +1,8 @@
 @wizard_helpers@
+#include "theme.h"
+
 View InstallerBadge(const ThemeSpec&) {
-  return Image(installer::images::rivulo).With(Frame{.width = 44.0F, .height = 44.0F});
+  return Image(installer::images::rivulo).With(Frame{44.0F, 44.0F});
 }
 
 constexpr float captionHeight = 40.0F;
@@ -10,16 +12,16 @@ auto BelowCaption(EdgeInsets insets) {
   return Padding(insets);
 }
 
+bool IsForcedClose(const InstallerPrompt& prompt, InstallerPromptChoice choice) {
+  return prompt.kind == InstallerPromptKind::ForceCloseApplications && choice == InstallerPromptChoice::Yes;
+}
+
 @wizard_content@
 View InstallerPage() {
   const bool dark = UseSystemThemeBrightness() == ThemeBrightness::Dark;
-  auto theme = dark ? MaterialDarkThemeSpec() : MaterialLightThemeSpec();
-  auto& c = theme.colors;
-  c.primary = dark ? Color::Rgb(94, 196, 255) : Color::Rgb(14, 104, 208);
-  c.on_primary = dark ? Color::Rgb(4, 32, 63) : Color::White();
-  c.surface = dark ? Color::Rgb(23, 35, 52) : Color::White();
-  c.on_surface = dark ? Color::Rgb(234, 242, 245) : Color::Rgb(26, 43, 53);
-  return MaterialTheme {theme, Stack {
+  auto theme = rivulo::ui::rivuloTheme(dark);
+  const auto& c = theme.colors;
+  return Theme {HuxerThemeDefinition(theme, {.glass = false}), Stack {
     InstallerContent(),
     Column {
       WindowTitleBar {

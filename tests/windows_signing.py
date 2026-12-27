@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,6 +15,24 @@ import sign_windows
 
 
 class SigningTest(unittest.TestCase):
+    def test_installer_preflight(self):
+        shell = package.SETUP_BUILD / "shell"
+        ns = {"w": "http://wixtoolset.org/schemas/v4/wxs"}
+        bundle = ET.parse(shell / "Bundle.wxs")
+        msi = ET.parse(shell / "Package.wxs")
+        for document, element, kind in [(bundle, "Bundle", "bundle"), (msi, "Package", "msi")]:
+            expected = uuid.uuid5(uuid.NAMESPACE_DNS, f"{package.APP_ID}.{kind}")
+            self.assertEqual(uuid.UUID(document.find(f"w:{element}", ns).get("UpgradeCode")), expected)
+        variables = {v.get("Name"): v.get("Value") for v in bundle.findall(".//w:Variable", ns)}
+        self.assertEqual(variables["HuxerUIMsiUpgradeCode"], msi.find("w:Package", ns).get("UpgradeCode"))
+        self.assertEqual(variables["HuxerUIApplications"], rf"{package.PROGRAM};engines\{package.ENGINE}")
+        self.assertEqual(variables["HuxerUIAppClosePolicy"], "close")
+        location = msi.find(".//w:SetProperty[@Id='ARPINSTALLLOCATION']", ns)
+        self.assertEqual(location.get("Value"), "[INSTALLFOLDER]")
+        properties = {p.get("Name"): p.get("Value") for p in bundle.findall(".//w:MsiProperty", ns)}
+        self.assertEqual(properties["MSIRESTARTMANAGERCONTROL"], "Disable")
+        self.assertEqual(properties["INSTALLFOLDER"], "[InstallFolder]")
+
     def test_signing_scope(self):
         profiles = ROOT / "packaging/windows/signpath"
         ns = "{http://signpath.io/artifact-configuration/v1}"
