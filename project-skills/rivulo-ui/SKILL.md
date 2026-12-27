@@ -18,8 +18,10 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 - 使用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。Linux 在 GTK 初始化前设置程序名 `rivulo`，与窗口图标名、[桌面启动项](../../packaging/rivulo.desktop)及 hicolor 图标保持一致。
 - [Windows 安装向导](../../packaging/windows/installer.cpp.in)沿用 HuxerUI 的单栏布局、安装会话与翻译，使用 Rivulo 的不透明主题、标题栏和图标。更新框架后核对两份 WiX 模板、提示按钮、托盘退出说明和实际窗口。强制关闭需单独确认。
 - 系统最小化保留任务栏入口。仅主窗口关闭时按 `closeToTray` 收至可用托盘，否则退出。普通模式隐藏窗口，轻量模式释放窗口并在唤回时重建。托盘、通知、队列和草稿由应用保留。
+- 下载结果按任务状态变化判断，跳过历史恢复和重复状态。前台用 Toast，后台尊重通知开关并用应用级任务发送。Windows Win32 在启动前注册 HuxerUI 通知身份，macOS 按设置请求授权，Linux 用桌面 D-Bus 通知服务。系统通知只包含结果和文件名。
 - 用 `UseApplicationTaskScope` 将队列变化投递到 UI 线程。页面轮询用 `UseTaskScope`，引擎监控仅在前台且页面可见时查询，离开时取消。组合与绘制只读取已有状态。
 - 进入常规设置、窗口重新激活或用户刷新时，后台查询各文件类型的有效关联，区分未关联和查询失败。主页只在首次加载偏好时应用，托盘恢复和保存回滚不切页。
+- 从窗口任务调用 `RevealInFileManagerAsync` 定位文件，缺失或未知目标只打开已有父目录。Linux 通过 GTK 实际显示后端判断回退资格。Wayland 和受限环境拒绝或取消后停止，仅普通 X11 会话可回退到 `xdg-open`，传入编码后的本地文件 URI。
 
 ## 控件与任务
 

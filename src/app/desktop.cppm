@@ -7,6 +7,7 @@ module;
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <huxerui/system.h>
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "ole32.lib")
 #include <cstdlib>
@@ -24,12 +25,29 @@ module;
 #include <objc/message.h>
 #include <objc/runtime.h>
 #elif defined(__linux__)
+#include <cstddef>
+#include <cstdlib>
 // GTK is linked by HUI. Keep GTK headers and their macros out of the C++ module.
 extern "C" {
     struct _GdkDisplay* gdk_display_get_default();
+    const char* g_type_name_from_instance(struct _GTypeInstance*);
+    char* g_filename_to_uri(const char*, const char*, struct _GError**);
+    void g_free(void*);
     struct _GtkIconTheme* gtk_icon_theme_get_for_display(struct _GdkDisplay*);
     void gtk_icon_theme_add_search_path(struct _GtkIconTheme*, const char*);
     void gtk_window_set_default_icon_name(const char*);
+    struct _GDBusConnection;
+    struct _GVariant;
+    struct _GError;
+    struct _GCancellable;
+    struct _GVariantType;
+    _GDBusConnection* g_bus_get_sync(int, _GCancellable*, _GError**);
+    _GVariant* g_variant_new(const char*, ...);
+    _GVariant* g_dbus_connection_call_sync(_GDBusConnection*, const char*, const char*, const char*,
+        const char*, _GVariant*, const _GVariantType*, int, int, _GCancellable*, _GError**);
+    void g_variant_unref(_GVariant*);
+    void g_object_unref(void*);
+    int g_utf8_validate(const char*, std::ptrdiff_t, const char**);
 }
 #endif
 #endif
@@ -41,6 +59,24 @@ import nlohmann.json;
 namespace rivulo::desktop {
 namespace fs = std::filesystem;
 
+// Query GTK on the app thread. Wayland sessions can also export DISPLAY for
+// XWayland, so an environment variable alone cannot authorize a native retry.
+export bool allowOpenFallback() {
+#ifdef __linux__
+    auto* display = gdk_display_get_default();
+    if (!display) return false;
+    const auto* name = g_type_name_from_instance(reinterpret_cast<_GTypeInstance*>(display));
+    const auto* session = std::getenv("XDG_SESSION_TYPE");
+    const auto* portal = std::getenv("GTK_USE_PORTAL");
+    return name && std::string_view(name) == "GdkX11Display" &&
+           (!session || std::string_view(session) != "wayland") &&
+           (!portal || std::string_view(portal) != "1") &&
+           !std::getenv("FLATPAK_ID") && !std::getenv("SNAP");
+#else
+    return true;
+#endif
+}
+
 #ifdef __linux__
 // Run after GTK initialization and before HUI creates the first window. Portable
 // bundles also carry the icon beside the executable, outside the system theme.
@@ -50,6 +86,24 @@ export void installWindowIcon(const fs::path& program) {
         gtk_icon_theme_add_search_path(theme, (program.parent_path() / "icons").c_str());
     }
     gtk_window_set_default_icon_name("rivulo");
+}
+
+// HuxerUI has no Linux notification transport. Use the desktop session bus
+// already linked by GTK, with plain text in the summary and no markup body.
+export bool showNotification(const std::string& message) {
+    if (!g_utf8_validate(message.c_str(), -1, nullptr)) return false;
+    constexpr int sessionBus = 2;
+    auto* bus = g_bus_get_sync(sessionBus, nullptr, nullptr);
+    if (!bus) return false;
+    auto* args = g_variant_new("(susssasa{sv}i)", "Rivulo", 0U, "rivulo", message.c_str(), "",
+                               nullptr, nullptr, -1);
+    auto* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", args,
+        nullptr, 0, 3000, nullptr, nullptr);
+    g_object_unref(bus);
+    if (!reply) return false;
+    g_variant_unref(reply);
+    return true;
 }
 #endif
 
@@ -146,6 +200,28 @@ export bool packagedMsix() {
 #endif
 }
 
+#ifdef _WIN32
+export void registerNotifications(bool installed) {
+    // Smoke tests must not write the user's Start menu or COM registration.
+    if (packagedMsix() || std::getenv("RIVULO_UI_SMOKE") || std::getenv("RIVULO_STATE_DIR")) return;
+    try {
+#ifdef NDEBUG
+        if (installed)
+            huxerui::windows::RegisterLocalNotifications(host, "Rivulo", "{B955B3B0-3D06-4153-83AA-D4B44ABE1D65}");
+        else
+            huxerui::windows::RegisterLocalNotifications("io.github.farnaherry.rivulo.portable", "Rivulo",
+                                                         "{9E294925-7EDF-4D90-9315-9BEF229CF9BB}");
+#else
+        (void)installed;
+        huxerui::windows::RegisterLocalNotifications("io.github.farnaherry.rivulo.development", "Rivulo",
+                                                     "{A388244B-CBAC-4A34-8C99-73990A8467E6}");
+#endif
+    } catch (const std::exception&) {
+        // An unavailable notification identity must not prevent downloads.
+    }
+}
+#endif
+
 export bool allowedOrigin(std::string_view caller, const fs::path& root, const fs::path& program) {
     constexpr std::string_view prefix = "chrome-extension://";
     if (!caller.starts_with(prefix) || caller.size() != prefix.size() + 33 || caller.back() != '/') return false;
@@ -207,14 +283,13 @@ bool open(const fs::path& file, const wchar_t* args = nullptr) {
                                                         nullptr, SW_SHOWNORMAL)) > 32;
 }
 #else
-bool start(std::vector<std::string> args, bool wait = false, bool cleanEnv = false) {
+bool start(std::vector<std::string> args, bool wait = false, [[maybe_unused]] bool cleanEnv = false) {
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
     pid_t pid;
 #ifdef __APPLE__
     auto env = *_NSGetEnviron();
-    (void)cleanEnv;
 #else
     std::vector<std::string> filtered;
     std::vector<char*> customEnv;
@@ -222,8 +297,7 @@ bool start(std::vector<std::string> args, bool wait = false, bool cleanEnv = fal
     if (cleanEnv && environ) {
         static constexpr std::array blocked{
             "LD_LIBRARY_PATH=", "LD_PRELOAD=", "QT_PLUGIN_PATH=",
-            "QT_QPA_PLATFORM_PLUGIN_PATH=", "QML2_IMPORT_PATH=",
-            "GIO_MODULE_DIR=", "GTK_PATH="};
+            "QT_QPA_PLATFORM_PLUGIN_PATH=", "QML2_IMPORT_PATH=", "GIO_MODULE_DIR=", "GTK_PATH="};
         for (char** entry = environ; *entry; ++entry) {
             std::string_view item(*entry);
             if (std::ranges::any_of(blocked, [&](const char* prefix) { return item.starts_with(prefix); }))
@@ -295,39 +369,33 @@ export bool launch(const fs::path& program, bool capture) {
 #endif
 }
 
-#ifdef __linux__
-std::string fileUri(const fs::path& path) {
-    const auto bytes = path.u8string();
-    std::string uri = "file://";
-    static constexpr char hex[] = "0123456789ABCDEF";
-    for (unsigned char ch : bytes) {
-        const bool safe = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
-                          (ch >= '0' && ch <= '9') || ch == '/' || ch == '-' ||
-                          ch == '_' || ch == '.' || ch == '~';
-        if (safe) uri.push_back(static_cast<char>(ch));
-        else {
-            uri.push_back('%');
-            uri.push_back(hex[ch >> 4]);
-            uri.push_back(hex[ch & 0x0F]);
-        }
-    }
-    return uri;
-}
-#endif
+export struct OpenTarget {
+    fs::path path;
+    bool select = false;
+};
 
-// Only local paths supplied by the download service reach this worker.
-export bool showDownload(const fs::path& path, bool reveal, bool known) {
-    if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) return false;
+// Inspect on a worker before passing a local path to the system file manager.
+export std::optional<OpenTarget> inspectPath(const fs::path& path, bool reveal, bool known) {
+    if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) return {};
     std::error_code ec;
     const auto type = known ? fs::symlink_status(path, ec) : fs::file_status{};
     const bool exists = fs::is_regular_file(type) || fs::is_directory(type);
-    if (!reveal && !exists) return false;
-    const auto target = reveal ? path.parent_path() : path;
-    if (reveal && !fs::is_directory(target, ec)) return false;
+    if (!reveal) {
+        if (!exists) return {};
+        return OpenTarget{path};
+    }
+    const auto parent = path.parent_path();
+    if (!fs::is_directory(parent, ec)) return {};
+    return exists ? OpenTarget{path, true} : OpenTarget{parent};
+}
+
+export bool openFallback(const OpenTarget& request) {
+    const auto& path = request.path;
+    const auto target = request.select ? path.parent_path() : path;
 #ifdef _WIN32
     const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     bool shown = false;
-    if (reveal && exists) {
+    if (request.select) {
         PIDLIST_ABSOLUTE item = nullptr;
         if (SUCCEEDED(SHParseDisplayName(path.c_str(), nullptr, &item, 0, nullptr))) {
             shown = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
@@ -338,10 +406,11 @@ export bool showDownload(const fs::path& path, bool reveal, bool known) {
     if (SUCCEEDED(com)) CoUninitialize();
     return shown;
 #elif defined(__APPLE__)
-    if (reveal && exists) return start({"/usr/bin/open", "-R", path.string()});
+    if (request.select) return start({"/usr/bin/open", "-R", path.string()});
     return start({"/usr/bin/open", target.string()});
 #else
-    return start({"xdg-open", fileUri(target)}, false, true);
+    std::unique_ptr<char, decltype(&g_free)> uri(g_filename_to_uri(target.c_str(), nullptr, nullptr), g_free);
+    return uri && start({"xdg-open", uri.get()}, false, true);
 #endif
 }
 
@@ -505,9 +574,7 @@ export bool associate(const fs::path& program, std::size_t index) try {
 export constexpr std::array projects{"FarnaHerry/rivulo", "AnInsomniacy/aria2-next",
                                      "mcpp-community/mcpp", "HuxerUI/HuxerUI"};
 
-export bool projectPage(std::size_t index) {
-    auto url = std::string("https://github.com/") +
-        (index == projects.size() ? "FarnaHerry/rivulo/releases/latest" : projects.at(index));
+export bool openProjectUrl(const std::string& url) {
 #ifdef _WIN32
     return open(url);
 #elif defined(__APPLE__)

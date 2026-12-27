@@ -7,6 +7,18 @@ export namespace rivulo::ui {
 using Id = std::uint64_t;
 using Status = rivulo::State;
 
+// History, repeated snapshots and progress updates never announce a result.
+enum class TaskNotice { none, inApp, system };
+
+TaskNotice taskNotice(Status current, std::optional<Status> previous, bool restored,
+                      huxerui::ApplicationLifecycleState lifecycle, bool enabled) {
+  if (restored || current == previous || (current != Status::complete && current != Status::failed))
+    return TaskNotice::none;
+  if (current == Status::complete && !previous) return TaskNotice::none;
+  return enabled && lifecycle != huxerui::ApplicationLifecycleState::Active
+      ? TaskNotice::system : TaskNotice::inApp;
+}
+
 std::string filename(const Download& task) {
   auto name = task.path.filename().u8string();
   return {name.begin(), name.end()};

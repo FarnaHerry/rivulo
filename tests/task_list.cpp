@@ -1,4 +1,5 @@
 import std;
+import huxerui;
 import rivulo.task_list;
 import rivulo.download_service;
 import rivulo.updates;
@@ -6,6 +7,22 @@ import rivulo.updates;
 using namespace rivulo::ui;
 
 int main() {
+  using Lifecycle = huxerui::ApplicationLifecycleState;
+  auto notice = [](Lifecycle lifecycle, bool enabled = true, bool restored = false,
+                   std::optional<Status> previous = Status::downloading) {
+    return taskNotice(Status::complete, previous, restored, lifecycle, enabled);
+  };
+  if (notice(Lifecycle::Active) != TaskNotice::inApp ||
+      notice(Lifecycle::Inactive) != TaskNotice::system ||
+      notice(Lifecycle::Background) != TaskNotice::system ||
+      notice(Lifecycle::Background, false) != TaskNotice::inApp ||
+      notice(Lifecycle::Background, true, true) != TaskNotice::none ||
+      notice(Lifecycle::Background, true, false, Status::complete) != TaskNotice::none ||
+      notice(Lifecycle::Background, true, false, std::nullopt) != TaskNotice::none ||
+      taskNotice(Status::failed, Status::failed, false, Lifecycle::Background, true) != TaskNotice::none ||
+      taskNotice(Status::downloading, Status::queued, false, Lifecycle::Background, true) != TaskNotice::none)
+    throw std::runtime_error("Incorrect download notification routing");
+
   std::vector<InfoPtr> rows;
   auto add = [&](Id id, const char* name, Status state, std::uint64_t size) {
     rivulo::Download task{.id = id, .path = name, .status = {.state = state, .total = size}};

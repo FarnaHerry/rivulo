@@ -232,7 +232,11 @@ int main(int argc, char** argv) try {
 #endif
     const auto program = programPath();
     const auto exe = enginePath(program.parent_path());
-    if (argc == 1) {
+    if (argc == 1
+#ifdef _WIN32
+        || (argc == 2 && std::wstring_view(argv[1]) == L"--huxerui-notification-activate")
+#endif
+    ) {
         rivulo::DesktopInstance instance(stateDirectory());
         if (instance.root.empty()) return 0;
         return rivulo::ui::run(exe, instance.root, downloads(), program);

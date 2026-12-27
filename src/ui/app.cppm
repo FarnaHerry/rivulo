@@ -153,7 +153,7 @@ struct Model {
     folder = TextEditingValue::FromText(folderName());
     adding = true;
   }
-  std::function<void(const Download&)> notify;
+  std::function<void(const Download&, std::optional<Status>, bool)> notify;
   std::string saveError, removeError, captureExpired, reviewFailed, engineBlocked;
   TaskList tasks;
   huxerui::State<bool> adding{false};
@@ -166,10 +166,8 @@ struct Model {
   void update(Download row, bool restored) {
     if (removing.Get() == row.id && row.active()) requestRemoval();
     auto it = tasks.rows.find(row.id);
-    if (!restored && notify && (row.status.state == Status::failed ||
-        (row.status.state == Status::complete && it != tasks.rows.end() &&
-         it->second.info.Get()->status != Status::complete)))
-      notify(row);
+    if (notify && !row.active())
+      notify(row, it == tasks.rows.end() ? std::nullopt : std::optional{it->second.info.Get()->status}, restored);
     tasks.update(std::move(row));
   }
 };
@@ -524,25 +522,23 @@ View RemoveTask(ModelPtr model) {
 }
 
 Task<bool> showPath(ApplicationHandle app, fs::path path, bool reveal, bool known) {
-  if (!path.is_absolute() || path.native().contains(fs::path::value_type{})) co_return false;
-  const auto check = co_await RunWorker([path, reveal, known]() -> std::pair<bool, bool> {
-    std::error_code ec;
-    const auto type = known ? fs::symlink_status(path, ec) : fs::file_status{};
-    const bool exists = fs::is_regular_file(type) || fs::is_directory(type);
-    const bool hasParent = reveal && fs::is_directory(path.parent_path(), ec);
-    return {exists, hasParent};
-  });
-  const bool exists = check.first;
-  const bool hasParent = check.second;
-  if (!reveal && !exists) co_return false;
-  if (reveal && !hasParent) co_return false;
-  if (reveal) {
-    if (exists && (co_await app.RevealInFileManagerAsync(File(displayPath(path))))) co_return true;
-    if (co_await app.OpenFileAsync(File(displayPath(path.parent_path())))) co_return true;
-    co_return co_await RunWorker([path, known] { return desktop::showDownload(path, true, known); });
+  auto request = co_await RunWorker(desktop::inspectPath, path, reveal, known);
+  if (!request) co_return false;
+  const bool allowFallback = desktop::allowOpenFallback();
+  try {
+    if (request->select) {
+      if (co_await app.RevealInFileManagerAsync(File(displayPath(request->path)))) co_return true;
+      // The launcher also returns false on cancellation. Never retry a refused portal request.
+      if (!allowFallback) co_return false;
+      if (co_await app.OpenFileAsync(File(displayPath(request->path.parent_path())))) co_return true;
+    } else if (co_await app.OpenFileAsync(File(displayPath(request->path)))) {
+      co_return true;
+    }
+  } catch (const std::invalid_argument&) {
+    co_return false;
   }
-  if (co_await app.OpenFileAsync(File(displayPath(path)))) co_return true;
-  co_return co_await RunWorker([path, known] { return desktop::showDownload(path, false, known); });
+  if (!allowFallback) co_return false;
+  co_return co_await RunWorker(desktop::openFallback, *request);
 }
 
 [[huxerui::composable]]
@@ -687,6 +683,7 @@ View Extensions(ModelPtr model) {
   using desktop::Result;
   const auto& c = UseTheme().colors;
   auto scope = UseApplicationTaskScope();
+  auto windowScope = UseTaskScope();
   auto app = UseApplication();
   auto clipboard = app.Clipboard();
   auto state = model->installation;
@@ -754,7 +751,7 @@ View Extensions(ModelPtr model) {
           model->toast(ok ? copied : failed);
         }),
         IconButton(symbol(Glyph::folder), folderLabel).With(Tooltip(folderLabel)).OnClick([=] {
-          scope.Launch([app, path, browser, model, folderFailed]() -> Task<void> {
+          windowScope.Launch([app, path, browser, model, folderFailed]() -> Task<void> {
             bool ok = co_await showPath(app, path, browser == Browser::firefox, true);
             if (!ok) model->toast(folderFailed);
           });
@@ -1162,8 +1159,8 @@ View AboutSettings(ModelPtr model) {
     scope.Launch([app, model, index, failed]() -> Task<void> {
       const auto url = std::string("https://github.com/") +
           (index == desktop::projects.size() ? "FarnaHerry/rivulo/releases/latest" : desktop::projects.at(index));
-      if ((co_await app.OpenUriAsync(Uri(url)))) co_return;
-      if (!(co_await RunWorker([index] { return desktop::projectPage(index); })))
+      if (co_await app.OpenUriAsync(Uri(url))) co_return;
+      if (!desktop::allowOpenFallback() || !(co_await RunWorker(desktop::openProjectUrl, url)))
         model->toast(failed);
     });
   };
@@ -1719,7 +1716,9 @@ View Desktop(ModelPtr model) {
   auto app = UseApplication();
   UseWindowToasts(model);
   auto scope = UseApplicationTaskScope();
+#ifndef __linux__
   auto notifications = app.LocalNotifications();
+#endif
   auto completed = UseString(msg::completedNotice), failed = UseString(msg::failedNotice);
   auto saveError = UseString(msg::saveError);
   auto removeError = UseString(msg::removeFailed);
@@ -1729,6 +1728,16 @@ View Desktop(ModelPtr model) {
   const auto updateFound = UseString(msg::updateFound);
   const auto updateFailed = UseString(msg::updateInstallFailed);
   const bool loaded = model->loaded.Get();
+#ifdef __APPLE__
+  const bool wantsNotifications = loaded && model->prefs->notifications;
+  Lifecycle([=] {
+    if (!wantsNotifications || std::getenv("RIVULO_UI_SMOKE") || !notifications.Capabilities().can_show) return;
+    scope.Launch([notifications]() -> Task<void> {
+      if (co_await notifications.CheckAuthorizationAsync() == PermissionStatus::NotDetermined)
+        co_await notifications.RequestAuthorizationAsync();
+    });
+  }, wantsNotifications);
+#endif
   Lifecycle([=] {
     if (!loaded || model->updates.initialized || std::getenv("RIVULO_UI_SMOKE")) return;
     model->updates.initialized = true;
@@ -1747,18 +1756,42 @@ View Desktop(ModelPtr model) {
     model->captureExpired = captureExpired;
     model->reviewFailed = reviewFailed;
     model->engineBlocked = blocked;
-    model->notify = [weak = std::weak_ptr<Model>(model), scope, notifications, completed, failed, prefs = model->prefs]
-                    (const Download& task) {
+    model->notify = [weak = std::weak_ptr<Model>(model), scope, app, completed, failed]
+                    (const Download& task, std::optional<Status> previous, bool restored) {
+      auto target = weak.lock();
+      if (!target || target->quitting) return;
+      auto lifecycle = app.LifecycleState();
+      // AppKit can keep the application active while its only window is minimized.
+      if ((!target->window || !target->window->IsOpen() ||
+           target->window->LifecycleState() == WindowLifecycleState::Background) &&
+          (!target->reviewWindow || !target->reviewWindow->IsOpen() ||
+           target->reviewWindow->LifecycleState() == WindowLifecycleState::Background))
+        lifecycle = ApplicationLifecycleState::Background;
+      const auto notice = taskNotice(task.status.state, previous, restored, lifecycle, target->prefs->notifications);
+      if (notice == TaskNotice::none) return;
       const bool ok = task.status.state == Status::complete;
       auto message = (ok ? completed : failed) + " · " + filename(task);
-      if (auto target = weak.lock())
-        target->toast(ok || task.status.errorCode.empty() ? message : message + " · " + task.status.errorCode);
-      if (prefs->notifications && notifications.Capabilities().can_show) {
-        scope.Launch([notifications, id = task.id, message]() -> Task<void> {
-          co_await notifications.ShowAsync({
-              .identifier = "rivulo." + std::to_string(id), .title = "Rivulo", .body = message});
-        });
+      auto fallback = ok || task.status.errorCode.empty() ? message : message + " · " + task.status.errorCode;
+      if (notice == TaskNotice::inApp) {
+        target->toast(std::move(fallback));
+        return;
       }
+      scope.Launch([weak, app, id = task.id, message, fallback]() -> Task<void> {
+        bool sent = false;
+#ifdef __linux__
+        sent = co_await RunWorker(desktop::showNotification, message);
+#else
+        auto notifications = app.LocalNotifications();
+        if (notifications.Capabilities().can_show) {
+          const auto result = co_await notifications.ShowAsync({
+              .identifier = "rivulo." + std::to_string(id), .title = "Rivulo", .body = message});
+          sent = result == LocalNotificationOperationStatus::Accepted;
+        }
+#endif
+        if (!sent) {
+          if (auto model = weak.lock()) model->toast(fallback);
+        }
+      });
     };
   }, completed, failed, saveError, removeError, captureExpired, reviewFailed, blocked);
   bool tray = app.SystemTray().IsAvailable();
@@ -2103,6 +2136,9 @@ const Application application{
 
 export int run(const fs::path& exe, const fs::path& root, const fs::path& downloads, const fs::path& program, bool background = false) {
   startup = {exe, root, downloads, program, desktop::preferredBrowser(), background, updates::packaged(program)};
+#ifdef _WIN32
+  desktop::registerNotifications(startup.packaged);
+#endif
   int code = RunApplication();
   service.reset();
   return code;
