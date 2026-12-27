@@ -8,7 +8,8 @@ using namespace huxerui;
 
 export enum class Glyph { all, download, clock, pause, done, failed, settings, sun, moon,
                           system, add, search, sort, folder, window, link, minus, close, play, retry, open, info,
-                          forget, up, down, pulse, previous, next, count };
+                          forget, up, down, pulse, previous, next, file, video, audio, photo, archive,
+                          document, book, installer, torrent, magnet, count };
 
 Path circle(float x, float y, float r) {
   return Path::RoundedRect({x - r, y - r, r * 2, r * 2}, CornerRadii{r});
@@ -18,6 +19,13 @@ VectorAsset stroke(Path path) {
   return VectorAsset::Create({24, 24}, [&](VectorBuilder& b) {
     b.StrokePath(path, Color::White(), {.width = 1.8F, .cap = StrokeCap::Round, .join = StrokeJoin::Round});
   });
+}
+
+Path page() {
+  return Path{}.MoveTo({14, 2.5F}).LineTo({20, 8.5F}).LineTo({20, 19.5F})
+      .QuadraticTo({20, 21.5F}, {18, 21.5F}).LineTo({6, 21.5F}).QuadraticTo({4, 21.5F}, {4, 19.5F})
+      .LineTo({4, 4.5F}).QuadraticTo({4, 2.5F}, {6, 2.5F}).Close()
+      .MoveTo({14, 2.5F}).LineTo({14, 8.5F}).LineTo({20, 8.5F});
 }
 
 export const VectorAsset& symbol(Glyph glyph) {
@@ -71,6 +79,31 @@ export const VectorAsset& symbol(Glyph glyph) {
                  .LineTo({18, 12}).LineTo({22, 12})),
     stroke(Path{}.MoveTo({15, 5}).LineTo({8, 12}).LineTo({15, 19})),
     stroke(Path{}.MoveTo({9, 5}).LineTo({16, 12}).LineTo({9, 19})),
+    // File types share the toolbar's 24-unit grid, rounded caps and stroke weight.
+    stroke(page()),
+    stroke(Path::RoundedRect({2, 4.5F, 20, 15}, CornerRadii{3})
+                 .MoveTo({10, 8.5F}).LineTo({15.5F, 12}).LineTo({10, 15.5F}).Close()),
+    stroke(circle(6, 18, 3).MoveTo({9, 18}).LineTo({9, 6}).LineTo({20, 3}).LineTo({20, 15})
+                 .CubicTo({20, 19}, {14, 19}, {14, 15}).CubicTo({14, 11}, {20, 11}, {20, 15})),
+    stroke(Path::RoundedRect({3, 3, 18, 18}, CornerRadii{3})
+                 .MoveTo({3, 17}).LineTo({8, 12}).LineTo({11, 15}).LineTo({16, 10}).LineTo({21, 15})
+                 .MoveTo({10, 8}).CubicTo({10, 10}, {7, 10}, {7, 8}).CubicTo({7, 6}, {10, 6}, {10, 8})),
+    stroke(Path::RoundedRect({2, 4, 20, 5}, CornerRadii{1.5F})
+                 .MoveTo({4, 9}).LineTo({4, 18}).QuadraticTo({4, 20}, {6, 20}).LineTo({18, 20})
+                 .QuadraticTo({20, 20}, {20, 18}).LineTo({20, 9}).MoveTo({10, 13}).LineTo({14, 13})),
+    stroke(page().MoveTo({8, 12.5F}).LineTo({16, 12.5F}).MoveTo({8, 16.5F}).LineTo({13, 16.5F})),
+    stroke(Path{}.MoveTo({4, 18.5F}).LineTo({4, 6}).QuadraticTo({4, 3}, {7, 3}).LineTo({20, 3})
+                 .LineTo({20, 21}).LineTo({6.5F, 21}).CubicTo({3, 21}, {3, 16}, {6.5F, 16}).LineTo({20, 16})
+                 .MoveTo({10, 3}).LineTo({10, 11}).LineTo({13, 9}).LineTo({16, 11}).LineTo({16, 3})),
+    stroke(Path::RoundedRect({2, 3, 20, 18}, CornerRadii{3}).MoveTo({2, 8}).LineTo({22, 8})
+                 .MoveTo({12, 11}).LineTo({12, 17.5F}).MoveTo({9, 14.5F}).LineTo({12, 17.5F}).LineTo({15, 14.5F})),
+    stroke(circle(12, 5, 3).MoveTo({8, 18}).CubicTo({8, 22}, {2, 22}, {2, 18})
+                 .CubicTo({2, 14}, {8, 14}, {8, 18}).MoveTo({22, 18}).CubicTo({22, 22}, {16, 22}, {16, 18})
+                 .CubicTo({16, 14}, {22, 14}, {22, 18}).MoveTo({10.5F, 8}).LineTo({6.5F, 15})
+                 .MoveTo({13.5F, 8}).LineTo({17.5F, 15}).MoveTo({8, 18}).LineTo({16, 18})),
+    stroke(Path{}.MoveTo({3, 4}).LineTo({8, 4}).LineTo({8, 12}).CubicTo({8, 17.5F}, {16, 17.5F}, {16, 12})
+                 .LineTo({16, 4}).LineTo({21, 4}).LineTo({21, 12}).CubicTo({21, 24}, {3, 24}, {3, 12}).Close()
+                 .MoveTo({3, 9}).LineTo({8, 9}).MoveTo({16, 9}).LineTo({21, 9})),
   };
   static_assert(assets.size() == static_cast<std::size_t>(Glyph::count));
   return assets.at(static_cast<std::size_t>(glyph));

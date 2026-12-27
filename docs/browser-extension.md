@@ -4,11 +4,16 @@
 
 ## 首次安装
 
-在桌面端「浏览器扩展」中选择 Chrome 或 Chromium，点击「从商店安装」。Rivulo 会为所选浏览器注册本机连接并打开 [Chrome 应用商店](https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop)。在商店确认添加，刷新已打开的网页，点击扩展图标检查连接。请只启用一个 Rivulo 扩展。自动接管默认关闭。
+在 Rivulo 侧栏打开「浏览器扩展」，选择浏览器并点击「从商店安装」。Rivulo 会先注册本机连接，再用所选浏览器打开对应的商店页面。
+
+- **Firefox 140 及以上**　在 [Firefox 附加组件商店](https://addons.mozilla.org/firefox/addon/rivulo/) 点击「添加到 Firefox」并确认。若之前临时加载过离线版，请先移除临时扩展或重启 Firefox。
+- **Chrome、Chromium**　在 [Chrome 应用商店](https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop) 确认添加。
+
+已经从商店安装过扩展的用户也可通过「从商店安装」配置本机连接，无需重复安装。刷新已打开的网页，点击扩展图标检查连接。请只启用一个 Rivulo 扩展。自动接管默认关闭。
 
 ### 离线安装
 
-若当前浏览器不支持 Chrome 应用商店，或希望使用随桌面端提供的离线版，请按以下步骤操作。
+Edge 用户或希望使用随桌面端提供的离线版的用户，可按以下步骤操作。
 
 1. 在 Rivulo 侧栏打开「浏览器扩展」，选择浏览器，点击「快速安装」。Rivulo 会为当前用户注册本机连接，复制扩展路径并尝试打开浏览器管理页。
 2. 按下表加载扩展。若剪贴板中的路径已丢失，可回到 Rivulo 再次复制或打开扩展目录。
@@ -19,7 +24,7 @@
 | Chrome、Edge、Chromium | 在扩展管理页开启「开发者模式」，选择「加载已解压的扩展程序」，粘贴复制的目录路径 |
 | Firefox 140 及以上 | 在 `about:debugging` 打开「此 Firefox」，选择「临时载入附加组件」，粘贴复制的 `extension-firefox/manifest.json` 路径 |
 
-Firefox 扩展目前未签名，重启浏览器后需[重新临时加载](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)。Firefox 与 Chromium 系浏览器使用各自的扩展目录和本机授权。
+Firefox 商店版重启后仍可使用。通过「快速安装」临时加载的离线版在重启后需[重新临时加载](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)。Firefox 与 Chromium 系浏览器使用各自的扩展目录和本机授权。
 
 ## 发送链接与嗅探资源
 
@@ -58,5 +63,5 @@ Firefox 扩展目前未签名，重启浏览器后需[重新临时加载](https:
 扩展通过浏览器的 Native Messaging 与本机通信，无需填写共享 Token，也不为扩展开放网络端口。浏览器和桌面端都会检查扩展来源。
 
 - 商店版由浏览器更新。桌面端「快速安装」使用随包提供的固定版本。若要使用更新的离线版，从[扩展发行页](https://github.com/FarnaHerry/rivulo-extension/releases)选择 browser 或 firefox ZIP，解压后按上表加载并刷新网页。重新执行「快速安装」会恢复随桌面端附带的版本。
-- 移动过程序或使用便携版时，重新执行「快速安装」可更新本机连接路径。避免同时启用多个 Rivulo 扩展。
+- 移动程序后，选择对应浏览器，商店版再次点击「从商店安装」，离线版再次点击「快速安装」，即可更新本机连接路径。避免同时启用多个 Rivulo 扩展。
 - Linux 上 Chrome 的默认宿主配置目录为 `~/.config/google-chrome/NativeMessagingHosts/`。自定义配置目录、沙盒和系统前台策略可能影响连接或窗口唤起。

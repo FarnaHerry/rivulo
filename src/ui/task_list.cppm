@@ -24,6 +24,40 @@ std::string filename(const Download& task) {
   return {name.begin(), name.end()};
 }
 
+enum class FileKind { generic, video, audio, image, archive, document, pdf, application, torrent, magnet, folder };
+
+// A selected subset of a torrent may contain only one file inside a top-level folder.
+bool folderOutput(const Download& task) {
+  return task.torrentResolved && (task.files.size() > 1 ||
+      (!task.files.empty() && task.files.front().relative.has_parent_path()));
+}
+
+FileKind fileKind(const Download& task, std::string_view lowerName) {
+  if (!task.knownOutput()) return isTorrent(task.url) ? FileKind::torrent : FileKind::magnet;
+  if (folderOutput(task)) return FileKind::folder;
+  const auto dot = lowerName.rfind('.');
+  if (!dot || dot == lowerName.npos) return FileKind::generic;
+  const auto ext = lowerName.substr(dot + 1);
+  auto matches = [ext](std::initializer_list<std::string_view> types) {
+    return std::ranges::contains(types, ext);
+  };
+  if (ext == "pdf") return FileKind::pdf;
+  if (ext == "torrent") return FileKind::torrent;
+  if (matches({"mp4", "mkv", "mov", "avi", "webm", "m4v", "flv", "wmv", "mpeg", "mpg", "m2ts", "3gp"}))
+    return FileKind::video;
+  if (matches({"mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "alac", "ape"}))
+    return FileKind::audio;
+  if (matches({"jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "heif", "tif", "tiff", "ico", "jxl"}))
+    return FileKind::image;
+  if (matches({"zip", "7z", "rar", "tar", "gz", "tgz", "xz", "bz2", "zst", "txz", "lz4", "cab", "iso"}))
+    return FileKind::archive;
+  if (matches({"txt", "md", "rtf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "odt", "ods", "odp", "epub"}))
+    return FileKind::document;
+  if (matches({"exe", "msi", "msix", "msixbundle", "appx", "dmg", "pkg", "deb", "rpm", "appimage", "apk", "flatpak"}))
+    return FileKind::application;
+  return FileKind::generic;
+}
+
 enum class SortField { added, name, size };
 
 struct SortOrder {
@@ -59,6 +93,7 @@ struct TaskInfo {
         name(filename(row)), sortName(name), active(row.active()), known(row.knownOutput()),
         torrent(isTorrent(row.url)), hasLink(!row.url.empty()) {
     for (char& ch : sortName) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+    kind = fileKind(row, sortName);
   }
 
   Id id;
@@ -66,6 +101,7 @@ struct TaskInfo {
   std::uint64_t size;
   std::filesystem::path path;
   std::string name, sortName;
+  FileKind kind;
   bool active, known, torrent, hasLink;
 
   bool matches(int filter) const {
@@ -134,7 +170,8 @@ struct TaskList {
     const auto& previous = item.live.Get();
     rate = rate.Get() - previous.status.speed + row.status.speed;
     if (previous.status.state != row.status.state || previous.status.total != row.status.total ||
-        previous.path != row.path || previous.torrentResolved != row.torrentResolved || previous.url != row.url) {
+        previous.path != row.path || previous.torrentResolved != row.torrentResolved || previous.url != row.url ||
+        folderOutput(previous) != folderOutput(row)) {
       adjust(previous.status.state, row.status.state);
       const auto& old = *item.info.Get();
       auto next = std::make_shared<TaskInfo>(row);

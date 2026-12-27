@@ -40,6 +40,7 @@ class ReleaseAssetsTest(unittest.TestCase):
     def test_independent_release(self):
         html = self.bundle("0.1.7")
         self.assertIn("https://github.com/FarnaHerry/rivulo-extension/releases", html)
+        self.assertIn('href="https://addons.mozilla.org/firefox/addon/rivulo/"', html)
         self.assertNotIn("-extension.zip", html)
         self.assertIn("桌面稳定版 · v0.1.7", html)
 

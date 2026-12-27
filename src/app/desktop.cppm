@@ -172,8 +172,8 @@ constexpr auto host = "io.github.farnaherry.rivulo";
 // Only add verified dashboard IDs. A draft ID can be authorized for review
 // without advertising a public install link before approval.
 constexpr std::string_view chromeId = "ekiigopgflgldpmhahaekgaikohpkmop";
-constexpr std::string_view edgeId{"jodppeimahjgpgcchmcaapiocmjkhhje"}, firefoxSlug{};
-constexpr bool storesLive[] = {true, false, true, false};  // Chrome, Edge, Chromium, Firefox
+constexpr std::string_view edgeId{"jodppeimahjgpgcchmcaapiocmjkhhje"}, firefoxSlug{"rivulo"};
+constexpr bool storesLive[] = {true, false, true, true};  // Chrome, Edge, Chromium, Firefox
 export std::string storePage(Browser browser) {
     if (!storesLive[static_cast<std::size_t>(browser)]) return {};
     if (browser == Browser::firefox && !firefoxSlug.empty())

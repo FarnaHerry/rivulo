@@ -19,14 +19,51 @@ export std::string bytes(std::uint64_t n) {
   return std::format("{:.1f} PB", value);
 }
 
-std::string fileLabel(const std::filesystem::path& path) {
-  auto suffix = path.extension().u8string();
-  std::string ext(suffix.begin(), suffix.end());
-  ext = ext.size() > 1 && ext.size() <= 5 && std::ranges::all_of(ext, [](unsigned char ch) {
-    return ch < 128;
-  }) ? ext.substr(1) : "FILE";
-  for (char& ch : ext) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-  return ext;
+struct FileStyle {
+  Glyph glyph;
+  StringResource label;
+  Color accent;
+};
+
+FileStyle fileStyle(FileKind kind, const ThemeSpec& theme) {
+  const bool dark = theme.brightness == ThemeBrightness::Dark;
+  switch (kind) {
+    case FileKind::video:
+      return {Glyph::video, msg::kindVideo, dark ? Color::Rgb(197, 169, 255) : Color::Rgb(114, 71, 190)};
+    case FileKind::audio:
+      return {Glyph::audio, msg::kindAudio, dark ? Color::Rgb(250, 160, 203) : Color::Rgb(176, 51, 115)};
+    case FileKind::image:
+      return {Glyph::photo, msg::kindImage, dark ? Color::Rgb(96, 213, 205) : Color::Rgb(0, 117, 114)};
+    case FileKind::archive:
+      return {Glyph::archive, msg::kindArchive, dark ? Color::Rgb(255, 173, 115) : Color::Rgb(177, 78, 14)};
+    case FileKind::document:
+      return {Glyph::document, msg::kindDocument, dark ? Color::Rgb(133, 191, 255) : Color::Rgb(38, 100, 182)};
+    case FileKind::pdf:
+      return {Glyph::book, msg::kindPdf, dark ? Color::Rgb(255, 147, 143) : Color::Rgb(192, 53, 56)};
+    case FileKind::application:
+      return {Glyph::installer, msg::kindApplication, dark ? Color::Rgb(166, 178, 255) : Color::Rgb(74, 83, 191)};
+    case FileKind::torrent: return {Glyph::torrent, msg::kindTorrent, theme.colors.primary};
+    case FileKind::magnet:
+      return {Glyph::magnet, msg::kindMagnet, dark ? Color::Rgb(115, 213, 159) : Color::Rgb(21, 122, 77)};
+    case FileKind::folder:
+      return {Glyph::folder, msg::kindFolder, dark ? Color::Rgb(245, 196, 101) : Color::Rgb(152, 99, 5)};
+    case FileKind::generic: return {Glyph::file, msg::kindFile, theme.colors.on_surface_variant};
+  }
+  std::unreachable();
+}
+
+[[huxerui::composable]]
+View FileBadge(FileKind kind) {
+  const auto& theme = UseTheme();
+  const auto style = fileStyle(kind, theme);
+  const auto label = UseString(style.label);
+  auto tint = style.accent;
+  tint.alpha = 0.11F;
+  return Row {
+    mark(style.glyph, style.accent, 26),
+  }.With(Frame{48, 48}, MainAlign(MainAxisAlignment::Center), CrossAlign(CrossAxisAlignment::Center),
+         CornerRadius(theme.shapes.medium), Background(tint), Tooltip(label),
+         Semantics{.role = SemanticRole::Image, .label = label});
 }
 
 export std::string UseTaskState(Status status) {
@@ -124,8 +161,7 @@ View TaskCard(InfoPtr info, LiveTask live, View actions) {
   auto tint = style.accent;
   tint.alpha = 0.11F;
   return Row {
-    Text(fileLabel(info->path)).Align(TextAlign::Center).VerticalAlign(TextVerticalAlign::Center)
-        .With(Frame{48, 48}, Background(tint), Foreground(style.accent), FontSize(12), CornerRadius(theme.shapes.medium)),
+    FileBadge(info->kind),
     Column {
       Row {
         Text(info->name).LineLimit(1).Overflow(TextOverflow::MiddleEllipsis)

@@ -7,6 +7,35 @@ import rivulo.updates;
 using namespace rivulo::ui;
 
 int main() {
+  auto checkKind = [](const rivulo::Download& task, FileKind expected) {
+    const TaskInfo info(task);
+    if (info.kind != expected || info.name != filename(task))
+      throw std::runtime_error("Incorrect file icon or filename: " + info.name);
+  };
+  checkKind({.path = u8"假期.MkV"}, FileKind::video);
+  checkKind({.path = "song.flac"}, FileKind::audio);
+  checkKind({.path = "cover.webp"}, FileKind::image);
+  checkKind({.path = "source.tar.gz"}, FileKind::archive);
+  checkKind({.path = "report.docx"}, FileKind::document);
+  checkKind({.path = "report.PDF"}, FileKind::pdf);
+  checkKind({.path = "report.pdf.exe"}, FileKind::application);
+  checkKind({.path = "Rivulo.AppImage"}, FileKind::application);
+  checkKind({.path = "linux.torrent"}, FileKind::torrent);
+  for (auto name : {"README", ".mp3", "notes.", "test.mp4x", "image.unknown"})
+    checkKind({.path = name}, FileKind::generic);
+
+  rivulo::Download bt{.url = "sample.torrent", .path = "sample.zip"};
+  checkKind(bt, FileKind::torrent);
+  bt.url = "magnet:?xt=urn:btih:example";
+  checkKind(bt, FileKind::magnet);
+  bt.torrentResolved = true;
+  bt.files = {{bt.path, 128}};
+  checkKind(bt, FileKind::archive);
+  bt.files = {{bt.path / "video.mp4", 128}};
+  checkKind(bt, FileKind::folder);
+  bt.files.push_back({bt.path / "cover.jpg", 24});
+  checkKind(bt, FileKind::folder);
+
   using Lifecycle = huxerui::ApplicationLifecycleState;
   auto notice = [](Lifecycle lifecycle, bool enabled = true, bool restored = false,
                    std::optional<Status> previous = Status::downloading) {

@@ -724,8 +724,13 @@ View Extensions(ModelPtr model) {
   auto folderFailed = UseString(msg::extensionFolderError);
   auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
   const bool hasStore = !desktop::storePage(browser).empty();
-  auto status = busy ? msg::installing : result == Result::idle ? (hasStore ? msg::storeInfo : msg::installInfo) :
-      path.empty() ? msg::storeDone : browser == Browser::firefox ? msg::firefoxDone : msg::installDone;
+  const bool firefox = browser == Browser::firefox;
+  auto status = !hasStore ? msg::installInfo : firefox ? msg::firefoxStoreInfo : msg::storeInfo;
+  if (busy) status = msg::installing;
+  if (result == Result::ready) {
+    if (path.empty()) status = firefox ? msg::firefoxStoreDone : msg::storeDone;
+    else status = firefox ? msg::firefoxDone : msg::installDone;
+  }
   auto images = std::array{::app::images::chrome, ::app::images::edge,
                            ::app::images::chromium, ::app::images::firefox};
   return panel(UseString(msg::browserSetup), Glyph::link, Column {
@@ -2032,6 +2037,10 @@ const Application application{
               model->settingsPage = SettingsPage::about;
             }
             if (std::string_view(smoke) == "monitor") model->page = DesktopPage::monitor;
+            if (std::string_view(smoke) == "firefox") {
+              model->browser = static_cast<std::size_t>(desktop::Browser::firefox);
+              model->page = DesktopPage::extensions;
+            }
             scope.Launch([app]() -> Task<void> {
               co_await Delay(std::chrono::milliseconds(1800));
               app.Quit();
