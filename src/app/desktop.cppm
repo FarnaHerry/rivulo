@@ -25,29 +25,20 @@ module;
 #include <objc/message.h>
 #include <objc/runtime.h>
 #elif defined(__linux__)
-#include <cstddef>
 #include <cstdlib>
-// GTK is linked by HUI. Keep GTK headers and their macros out of the C++ module.
+#include <gio/gio.h>
+// Keep GTK macros and a second copy of HUI's C++ headers out of the module.
+struct _GtkWindow;
+namespace huxerui {
+    class WindowHandle;
+    namespace linux { _GtkWindow* GetPlatformWindow(const WindowHandle&); }
+}
 extern "C" {
     struct _GdkDisplay* gdk_display_get_default();
-    const char* g_type_name_from_instance(struct _GTypeInstance*);
-    char* g_filename_to_uri(const char*, const char*, struct _GError**);
-    void g_free(void*);
     struct _GtkIconTheme* gtk_icon_theme_get_for_display(struct _GdkDisplay*);
     void gtk_icon_theme_add_search_path(struct _GtkIconTheme*, const char*);
     void gtk_window_set_default_icon_name(const char*);
-    struct _GDBusConnection;
-    struct _GVariant;
-    struct _GError;
-    struct _GCancellable;
-    struct _GVariantType;
-    _GDBusConnection* g_bus_get_sync(int, _GCancellable*, _GError**);
-    _GVariant* g_variant_new(const char*, ...);
-    _GVariant* g_dbus_connection_call_sync(_GDBusConnection*, const char*, const char*, const char*,
-        const char*, _GVariant*, const _GVariantType*, int, int, _GCancellable*, _GError**);
-    void g_variant_unref(_GVariant*);
-    void g_object_unref(void*);
-    int g_utf8_validate(const char*, std::ptrdiff_t, const char**);
+    void gtk_window_set_startup_id(_GtkWindow*, const char*);
 }
 #endif
 #endif
@@ -88,23 +79,106 @@ export void installWindowIcon(const fs::path& program) {
     gtk_window_set_default_icon_name("rivulo");
 }
 
-// HuxerUI has no Linux notification transport. Use the desktop session bus
-// already linked by GTK, with plain text in the summary and no markup body.
-export bool showNotification(const std::string& message) {
-    if (!g_utf8_validate(message.c_str(), -1, nullptr)) return false;
-    constexpr int sessionBus = 2;
-    auto* bus = g_bus_get_sync(sessionBus, nullptr, nullptr);
-    if (!bus) return false;
-    auto* args = g_variant_new("(susssasa{sv}i)", "Rivulo", 0U, "rivulo", message.c_str(), "",
-                               nullptr, nullptr, -1);
-    auto* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", args,
-        nullptr, 0, 3000, nullptr, nullptr);
-    g_object_unref(bus);
-    if (!reply) return false;
-    g_variant_unref(reply);
-    return true;
+export void applyActivationToken(const huxerui::WindowHandle& window, const std::string& token) {
+    if (auto* native = huxerui::linux::GetPlatformWindow(window))
+        gtk_window_set_startup_id(native, token.c_str());
 }
+
+// GIO delivers replies and signals on the GTK main context. Keep the proxy
+// across window retirement and subscribe before sending the first notification.
+export class Notifications : public std::enable_shared_from_this<Notifications> {
+    static constexpr auto name = "org.freedesktop.Notifications";
+    struct Request {
+        std::weak_ptr<Notifications> owner;
+        std::function<void()> failed;
+    };
+    GDBusProxy* proxy = nullptr;
+    std::function<void(std::string)> activate;
+    std::unordered_map<guint32, std::string> tokens;
+
+    static void signal(GDBusProxy*, const char*, const char* member, GVariant* args, void* data) {
+        auto& self = *static_cast<Notifications*>(data);
+        const std::string_view event(member);
+        guint32 id;
+        if (event == "NotificationClosed" && g_variant_is_of_type(args, G_VARIANT_TYPE("(uu)"))) {
+            g_variant_get_child(args, 0, "u", &id);
+            self.tokens.erase(id);
+            return;
+        }
+        if (!g_variant_is_of_type(args, G_VARIANT_TYPE("(us)"))) return;
+        const char* value;
+        g_variant_get(args, "(u&s)", &id, &value);
+        auto it = self.tokens.find(id);
+        if (it == self.tokens.end()) return;
+        if (event == "ActivationToken") it->second = value;
+        if (event == "ActionInvoked" && std::string_view(value) == "default") {
+            auto token = std::move(it->second);
+            self.tokens.erase(it);
+            self.activate(std::move(token));
+        }
+    }
+
+    static void sent(GObject* source, GAsyncResult* result, void* data) {
+        std::unique_ptr<Request> request(static_cast<Request*>(data));
+        auto* reply = g_dbus_proxy_call_finish(G_DBUS_PROXY(source), result, nullptr);
+        if (auto self = request->owner.lock()) {
+            if (reply && g_variant_is_of_type(reply, G_VARIANT_TYPE("(u)"))) {
+                guint32 id;
+                g_variant_get(reply, "(u)", &id);
+                self->tokens[id].clear();
+            } else {
+                request->failed();
+            }
+        }
+        if (reply) g_variant_unref(reply);
+    }
+
+public:
+    explicit Notifications(std::function<void(std::string)> show) : activate(std::move(show)) {}
+    ~Notifications() {
+        if (!proxy) return;
+        g_signal_handlers_disconnect_by_data(proxy, this);
+        g_object_unref(proxy);
+    }
+    Notifications(const Notifications&) = delete;
+    Notifications& operator=(const Notifications&) = delete;
+
+    void show(std::string message, std::function<void()> failed) {
+        if (!g_utf8_validate(message.c_str(), -1, nullptr)) return failed();
+        if (!proxy) {
+            struct Pending {
+                std::weak_ptr<Notifications> owner;
+                std::string message;
+                std::function<void()> failed;
+            };
+            g_dbus_proxy_new_for_bus(G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES,
+                nullptr, name, "/org/freedesktop/Notifications", name, nullptr,
+                [](GObject*, GAsyncResult* result, void* data) {
+                    std::unique_ptr<Pending> pending(static_cast<Pending*>(data));
+                    auto* proxy = g_dbus_proxy_new_for_bus_finish(result, nullptr);
+                    auto self = pending->owner.lock();
+                    if (!proxy) return pending->failed();
+                    if (self && !self->proxy) {
+                        self->proxy = proxy;
+                        g_signal_connect(proxy, "g-signal", G_CALLBACK(signal), self.get());
+                        g_signal_connect(proxy, "notify::g-name-owner",
+                            G_CALLBACK(+[](GObject*, GParamSpec*, void* data) {
+                                static_cast<Notifications*>(data)->tokens.clear();
+                            }), self.get());
+                    } else {
+                        g_object_unref(proxy);
+                    }
+                    if (self) self->show(std::move(pending->message), std::move(pending->failed));
+                }, new Pending{weak_from_this(), std::move(message), std::move(failed)});
+            return;
+        }
+        const char* actions[] = {"default", "Rivulo", nullptr};
+        auto* args = g_variant_new("(susss^asa{sv}i)", "Rivulo", 0U, "rivulo", message.c_str(), "",
+                                   actions, nullptr, -1);
+        g_dbus_proxy_call(proxy, "Notify", args, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, sent,
+                          new Request{weak_from_this(), std::move(failed)});
+    }
+};
 #endif
 
 export void menuTheme(bool dark, [[maybe_unused]] bool follow) {

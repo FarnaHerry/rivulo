@@ -22,6 +22,7 @@ mcpp run
 
 - [setup_hui.py](../scripts/setup_hui.py) 将 HuxerUI v0.9.7 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
+- Linux 通知使用 GTK 已链接的 GIO。默认构建从与 HuxerUI 相同版本的 `xim:glib` 读取头文件。使用 `--sysroot path:/` 时由系统 `pkg-config` 查找 GLib 开发包。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
 
 ## 目录导航
@@ -46,6 +47,8 @@ python -B tests/release_assets.py
 ```
 
 引擎测试使用本地 HTTP 服务、临时目录和真实引擎。多个构建共存时，在 `engine_smoke.py` 后指定可执行文件路径。Linux 无桌面时使用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py`。macOS 桌面用例需传入打包后的 `Rivulo.app/Contents/MacOS/rivulo`。
+
+Linux 通知回归需要 dbus-python、PyGObject 和 xdotool。在独立 D-Bus 会话和虚拟显示器中运行 `dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 tests/linux_notifications.py <程序路径>`。用例模拟桌面通知服务和托盘宿主，用本地下载验证点击通知后仍可关闭、再次唤回和退出。
 
 Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定扩展版本的接管流程。需要手动调试 Chromium 扩展时，先在浏览器中加载 `vendor/rivulo-extension/extension/`，再使用 `python scripts/register_host.py <程序路径> <扩展ID> --browser chrome` 为当前用户注册宿主。浏览器参数也可用 `edge` 或 `chromium`。仅注册已核实的扩展 ID。
 

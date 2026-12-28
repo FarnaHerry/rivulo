@@ -59,7 +59,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libsoup-3.0-dev libepoxy-dev libx11-dev libfontconfig1-dev \
-            patchelf rpm rpm2cpio cpio xvfb xauth x11-utils dbus-x11 xdg-utils desktop-file-utils fonts-noto-cjk
+            patchelf rpm rpm2cpio cpio xvfb xauth x11-utils dbus-x11 xdotool python3-dbus python3-gi xdg-utils desktop-file-utils fonts-noto-cjk
       - name: Keep the macOS 14 deployment target
         if: runner.os == 'macOS'
         run: echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
@@ -78,6 +78,11 @@ jobs:
         env:
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
+      - name: Verify notification activation and title-bar close on Linux
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 -B tests/linux_notifications.py target/*/*/bin/rivulo
+        env:
+          GSK_RENDERER: cairo
       - name: Verify Linux packages
         if: runner.os == 'Linux'
         run: dbus-run-session -- xvfb-run -a python scripts/package.py

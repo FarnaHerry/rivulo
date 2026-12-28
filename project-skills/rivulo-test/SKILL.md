@@ -33,6 +33,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - 修改单例或托盘时分别验证 Debug 和 Release，每次对同一临时状态目录启动两次。Debug 应分开存储，Release 应唤回原窗口。轻量模式下验证后台传输、窗口恢复和最终文件。
 - Windows 分开测任务栏最小化、关闭收至托盘、禁用后退出。修改文件关联界面时，另测逐项状态、返回窗口后的刷新及查询失败。
 - Linux 无桌面时用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过窗口用例。打包时设置 `GDK_BACKEND=x11` 并安装 `xprop`，检查 `WM_CLASS` 与 `_NET_WM_ICON`。Wayland 需另测。
+- Linux 通知与托盘用 `dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 tests/linux_notifications.py <程序路径>`，需 dbus-python、PyGObject 和 xdotool。检查普通与轻量模式下点击通知、再次关闭、托盘唤回和退出。
 - `mcpp test desktop_paths` 验证定位目标与缺失文件的父目录。Linux 分别在 Wayland 和 X11 测试含空格、中文、`#` 和 `%` 的路径。确认取消 Portal 请求后没有再次打开文件管理器。
 - macOS 桌面用例需要应用包。解压发行 ZIP，传入 `Rivulo.app/Contents/MacOS/rivulo` 的路径。
 

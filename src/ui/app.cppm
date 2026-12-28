@@ -154,6 +154,9 @@ struct Model {
     adding = true;
   }
   std::function<void(const Download&, std::optional<Status>, bool)> notify;
+#ifdef __linux__
+  std::shared_ptr<desktop::Notifications> notifications;
+#endif
   std::string saveError, removeError, captureExpired, reviewFailed, engineBlocked;
   TaskList tasks;
   huxerui::State<bool> adding{false};
@@ -1651,7 +1654,7 @@ const WindowOptions windowOptions{
     .title = "Rivulo", .initial_size = {1080.0F, 700.0F}, .minimum_size = Size{720, 510},
     .chrome_mode = WindowChromeMode::Custom, .title_bar_height = 48.0F};
 
-void showDesktop(const ModelPtr& model, ApplicationHandle app) {
+void showDesktop(const ModelPtr& model, ApplicationHandle app, [[maybe_unused]] const std::string& token = {}) {
   if (model->quitting) return;
   if (model->retired) {
     model->window = app.OpenWindow([] { return App(); }, windowOptions);
@@ -1659,8 +1662,13 @@ void showDesktop(const ModelPtr& model, ApplicationHandle app) {
   }
   if (model->window && model->window->IsOpen()) {
     auto window = *model->window;
+#ifdef __linux__
+    if (!token.empty()) desktop::applyActivationToken(window, token);
+    // GTK present maps hidden windows and unminimizes them. Restore also unmaximizes.
+#else
     if (window.LifecycleState() == WindowLifecycleState::Background) window.Restore();
     window.Show();
+#endif
     window.Activate();
   }
 }
@@ -1781,22 +1789,26 @@ View Desktop(ModelPtr model) {
         target->toast(std::move(fallback));
         return;
       }
+#ifdef __linux__
+      target->notifications->show(std::move(message), [scope, weak, fallback] {
+        scope.Post([weak, fallback] {
+          if (auto model = weak.lock(); model && !model->quitting) model->toast(fallback);
+        });
+      });
+#else
       scope.Launch([weak, app, id = task.id, message, fallback]() -> Task<void> {
         bool sent = false;
-#ifdef __linux__
-        sent = co_await RunWorker(desktop::showNotification, message);
-#else
         auto notifications = app.LocalNotifications();
         if (notifications.Capabilities().can_show) {
           const auto result = co_await notifications.ShowAsync({
               .identifier = "rivulo." + std::to_string(id), .title = "Rivulo", .body = message});
           sent = result == LocalNotificationOperationStatus::Accepted;
         }
-#endif
         if (!sent) {
           if (auto model = weak.lock()) model->toast(fallback);
         }
       });
+#endif
     };
   }, completed, failed, saveError, removeError, captureExpired, reviewFailed, blocked);
   bool tray = app.SystemTray().IsAvailable();
@@ -1812,7 +1824,13 @@ View Desktop(ModelPtr model) {
       return true;
     }
     if (!model->prefs->lightweight) {
+#ifdef __linux__
+      // Unmapping GTK cancels pointer input synchronously. Finish dispatching
+      // the title-bar click before hiding the window.
+      scope.Post([window] { if (window.IsOpen()) window.Hide(); });
+#else
       window.Hide();
+#endif
       return true;
     }
     // Retire this window only. The application owns the tray, queue and restore callback.
@@ -2030,6 +2048,14 @@ const Application application{
           tray.OnActivate(show);
 
           auto scope = UseApplicationTaskScope();
+#ifdef __linux__
+          model->notifications = std::make_shared<desktop::Notifications>(
+              [scope, app, weak = std::weak_ptr<Model>(model)](std::string token) {
+                scope.Post([weak, app, token = std::move(token)] {
+                  if (auto target = weak.lock()) showDesktop(target, app, token);
+                });
+              });
+#endif
           if (auto smoke = std::getenv("RIVULO_UI_SMOKE")) {
             if (std::string_view(smoke) == "settings") model->page = DesktopPage::settings;
             if (std::string_view(smoke) == "about") {

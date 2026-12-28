@@ -3,6 +3,23 @@ import mcpp;
 import huxerui.rules;
 
 int main() {
+    // HuxerUI links GIO, but its private include paths do not reach Rivulo.
+    if (std::string_view(mcpp::target_os()) == "linux") {
+        if (std::filesystem::path(mcpp::toolchain_sysroot()).lexically_normal() == "/") {
+            auto flags = std::filesystem::path(mcpp::out_dir()) / "glib-includes.txt";
+            if (std::system(("pkg-config --cflags-only-I glib-2.0 > '" + flags.string() + "'").c_str()))
+                return 1;
+            std::ifstream input(flags);
+            for (std::string flag; input >> flag;)
+                if (flag.starts_with("-I")) mcpp::include_dir(flag.c_str() + 2);
+        } else {
+            std::string glib = mcpp::xpkg_request("xim", "glib");
+            if (mcpp::xpkg_pending()) return 0;
+            if (glib.empty()) return 1;
+            mcpp::include_dir((glib + "/include/glib-2.0").c_str());
+            mcpp::include_dir((glib + "/lib/glib-2.0/include").c_str());
+        }
+    }
     mcpp::cxxflag(("-DRIVULO_VERSION=" + std::string(mcpp::package_version())).c_str());
     mcpp::rerun_if_changed("packaging/update-key.txt");
     std::string key;
