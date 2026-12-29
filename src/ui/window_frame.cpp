@@ -116,7 +116,8 @@ void updateWindowFrame(const huxerui::WindowHandle& window, bool rounded) {
   auto* display = gtk_widget_get_display(widget);
   if (!g_object_get_data(G_OBJECT(display), "rivulo-window-style")) {
     auto* provider = gtk_css_provider_new();
-    auto css = "window.rivulo-rounded { background: transparent; border-radius: " +
+    // Breeze paints a window shadow into the transparent pixels outside the rounded clip.
+    auto css = "window.rivulo-rounded { background: transparent; box-shadow: none; border-radius: " +
                std::to_string(windowRadius) + "px; }";
     gtk_css_provider_load_from_string(provider, css.c_str());
     constexpr unsigned applicationPriority = 600;

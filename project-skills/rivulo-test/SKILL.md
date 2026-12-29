@@ -31,6 +31,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - `mcpp test task_list` 验证文件分类、BT 输出目录、筛选、排序、分页边界、跳转输入、计数、批量按钮及更新前的任务和弹窗检查。`test_desktop_task_history` 验证载入 1,200 条历史记录后能退出且不改写记录。交互检查还需覆盖搜索、切换分类、反转排序、回车跳页、失焦恢复及每页条数保存。
 - 检查首帧、缩放、最小窗口和关闭。自动启动约 1.8 秒后应以 0 退出。将 `RIVULO_UI_SMOKE` 设为 `settings` 或 `monitor` 可直接检查对应页面挂载。
 - 调整主窗口和浏览器下载确认窗大小，检查外框四角无黑边。最大化和全屏时应为直角，还原或从轻量模式唤回后应恢复圆角。
+- Linux 在 Wayland 下用默认主题和 Breeze 明暗主题分别检查 1 倍、2 倍缩放。使用纯色桌面，确认圆弧外的四角与桌面同色，避免 GTK 窗口阴影残留。
 - 修改单例或托盘时分别验证 Debug 和 Release，每次对同一临时状态目录启动两次。Debug 应分开存储，Release 应唤回原窗口。轻量模式下验证后台传输、窗口恢复和最终文件。
 - Windows 分开测任务栏最小化、关闭收至托盘、禁用后退出。修改文件关联界面时，另测逐项状态、返回窗口后的刷新及查询失败。
 - Linux 无桌面时用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过窗口用例。打包时设置 `GDK_BACKEND=x11` 并安装 `xprop`，检查 `WM_CLASS` 与 `_NET_WM_ICON`。Wayland 需另测。
