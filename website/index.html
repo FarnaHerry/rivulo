@@ -69,7 +69,8 @@ footer{border-top:1px solid var(--line);padding:1.25rem 0 2rem;font-size:.9rem}
 </section>
 <section class="linux" id="linux">
 <h2>跟随系统更新</h2>
-<p>在 Ubuntu、Debian 或使用 DNF 的 Fedora 上，先准备 curl 和 GnuPG。运行下方命令会校验公钥指纹、添加 Rivulo 软件源并安装。此后执行系统更新即可获取新版本。</p>
+<p>在 Ubuntu、Debian 和 Fedora 上，0.1.14 之后的 DEB 和 RPM 会在安装时检查并补充 Rivulo 软件源，后续可随系统更新。DNF 首次导入公钥时请核对下方指纹。</p>
+<p>也可以准备好 curl 和 GnuPG，运行下方命令校验公钥指纹、添加软件源并安装。使用 0.1.14 或更早版本时，可在下方展开查看仅添加软件源的方法。</p>
 <div class="terminal"><code id="command">curl -fsSL @BASE@/setup-repo.sh | sudo bash</code>
 <button type="button" hidden>复制命令</button></div>
 <div aria-live="polite" id="status"></div>

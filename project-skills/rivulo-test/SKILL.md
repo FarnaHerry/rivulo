@@ -30,6 +30,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 
 - `mcpp test task_list` 验证文件分类、BT 输出目录、筛选、排序、分页边界、跳转输入、计数、批量按钮及更新前的任务和弹窗检查。`test_desktop_task_history` 验证载入 1,200 条历史记录后能退出且不改写记录。交互检查还需覆盖搜索、切换分类、反转排序、回车跳页、失焦恢复及每页条数保存。
 - 检查首帧、缩放、最小窗口和关闭。自动启动约 1.8 秒后应以 0 退出。将 `RIVULO_UI_SMOKE` 设为 `settings` 或 `monitor` 可直接检查对应页面挂载。
+- 调整主窗口和浏览器下载确认窗大小，检查外框四角无黑边。最大化和全屏时应为直角，还原或从轻量模式唤回后应恢复圆角。
 - 修改单例或托盘时分别验证 Debug 和 Release，每次对同一临时状态目录启动两次。Debug 应分开存储，Release 应唤回原窗口。轻量模式下验证后台传输、窗口恢复和最终文件。
 - Windows 分开测任务栏最小化、关闭收至托盘、禁用后退出。修改文件关联界面时，另测逐项状态、返回窗口后的刷新及查询失败。
 - Linux 无桌面时用 `dbus-run-session -- xvfb-run -a python tests/engine_smoke.py` 避免跳过窗口用例。打包时设置 `GDK_BACKEND=x11` 并安装 `xprop`，检查 `WM_CLASS` 与 `_NET_WM_ICON`。Wayland 需另测。
@@ -52,5 +53,6 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - 变更 Windows 打包时核对[签名策略](../../docs/code-signing.md)。普通打包后运行 `python -B tests/windows_signing.py` 检查进程列表、安装目录、关闭策略、签名 XML、WiX 引擎和未签名文件拒绝流程。正式签名须单独审批。
 - Store MSIX 包用 `python scripts/package_msix.py` 单独生成（未签名 `.msix`，商店代签），核对默认标识与 Partner Center 产品标识一致，并用自签测试副本和 WACK 验证安装、原生通信别名拉起和卸载。
 - 桌面安装包保留固定版本的离线扩展，发行附件不再上传扩展 ZIP。x86 发行文件名用 `x86_64`，保留 dpkg 和 APT 原生架构字段及历史文件名兼容。
+- Linux 打包后用 `python -B tests/linux_repo.py` 对比 DEB、RPM 和 Pages 脚本的公钥及源配置，验证重复安装、冲突、停用和清理。用临时根目录复测旧包升级，隔离 APT 和 DNF 缓存及密钥环。
 - 发布前核对构建提交、附件清单、SHA-256、引擎对应源码与许可。用 [publish_pages.py](../../scripts/publish_pages.py) 的 `verify` 校验发行目录，0.1.6 及更早桌面版仍需核对两份扩展 ZIP。
 - [Pages 工作流](../../.github/workflows/pages.yml) 从最新正式版重建，也可从 main 手动触发。公开下载的 DEB、RPM 与 Release 逐字节一致，DNF 软件源另用签名副本。用隔离缓存和密钥环验证 `InRelease`、`repomd.xml.asc`、RPM 与校验清单签名。私钥不得进入日志或站点。

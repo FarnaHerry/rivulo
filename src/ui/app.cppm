@@ -1,3 +1,6 @@
+module;
+#include "window_frame.h"
+
 export module rivulo.ui;
 
 import std;
@@ -1650,9 +1653,15 @@ View Tasks(ModelPtr model) {
 
 View App();
 
+#ifdef __APPLE__
+constexpr bool transparentFrame = true;
+#else
+constexpr bool transparentFrame = false;
+#endif
 const WindowOptions windowOptions{
     .title = "Rivulo", .initial_size = {1080.0F, 700.0F}, .minimum_size = Size{720, 510},
-    .chrome_mode = WindowChromeMode::Custom, .title_bar_height = 48.0F};
+    .chrome_mode = WindowChromeMode::Custom, .title_bar_height = 48.0F,
+    .transparent_background = transparentFrame};
 
 void showDesktop(const ModelPtr& model, ApplicationHandle app, [[maybe_unused]] const std::string& token = {}) {
   if (model->quitting) return;
@@ -1982,6 +1991,15 @@ View Root(ModelPtr model) {
 }
 
 View WindowContent(ModelPtr model) {
+  auto window = UseWindow();
+  const bool rounded = !window.IsMaximized() && !window.IsFullscreen();
+  auto applyFrame = [window, rounded] { updateWindowFrame(window, rounded); };
+#if defined(_WIN32) || defined(__linux__)
+  // Win32 and non-composited X11 regions must follow the physical window size.
+  Lifecycle(applyFrame, rounded, window.ClientSize(), window.CurrentDisplay(), window.IsMinimized());
+#else
+  Lifecycle(applyFrame, rounded);
+#endif
   auto language = model->language.Get();
   auto locale = language == Language::system ? UseService<Resources>()->Configuration().locale :
       Locale::FromLanguageTag(language == Language::chinese ? "zh-CN" : "en-US");
@@ -2010,7 +2028,8 @@ void openReview(ModelPtr target, const Change& change, ApplicationHandle app) {
   try {
     auto window = app.OpenWindow([review] { return WindowContent(review); }, WindowOptions{
         .title = "Rivulo", .initial_size = {editorWidth, editorHeight}, .minimum_size = Size{440, 342},
-        .chrome_mode = WindowChromeMode::Custom, .title_bar_height = editorTitleHeight});
+        .chrome_mode = WindowChromeMode::Custom, .title_bar_height = editorTitleHeight,
+        .transparent_background = transparentFrame});
     review->window = window;
     target->reviewWindow = window;
     target->activeOffer = change.capture;

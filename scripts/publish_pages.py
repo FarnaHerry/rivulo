@@ -12,10 +12,10 @@ import tempfile
 import zipfile
 from email.utils import formatdate
 
+from linux_repo import APT_CONFIG, BASE, KEY, RPM_CONFIG
+
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "https://farnaherry.github.io/rivulo"
 REPO = "FarnaHerry/rivulo"
-KEY = ROOT / "packaging/rivulo.asc"
 
 
 def run(*args, cwd=None):
@@ -187,7 +187,7 @@ def render_site(site, public, files, version, key):
                      f'<span>{label}</span><small>{ext.upper()} · {size}</small></a>')
     for name in ["index.html", "privacy.html", "setup-repo.sh", "rivulo.repo"]:
         text = (ROOT / "website" / name).read_text("utf8")
-        text = text.replace("@RPM_CONFIG@", (ROOT / "website/rivulo.repo").read_text("utf8").strip())
+        text = text.replace("@RPM_CONFIG@", RPM_CONFIG).replace("@APT_CONFIG@", APT_CONFIG)
         for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version,
                              "@CARDS@": "\n".join(cards), "@EXTENSIONS@": "\n".join(extensions)}.items():
             text = text.replace(token, value)

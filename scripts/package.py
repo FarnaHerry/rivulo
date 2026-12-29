@@ -257,9 +257,17 @@ def linux(tmp):
     (tree / "usr/bin").mkdir(parents=True)
     (tree / "usr/bin/rivulo").symlink_to("/opt/rivulo/rivulo")
 
+    native_packages(tmp, tree)
+    appimage(tmp, binary, desktop, icon)
+
+
+def native_packages(tmp, tree):
+    from linux_repo import package_hooks
+
+    post, postun = package_hooks(tree, "dnf")
     spec = (ROOT / "packaging/linux.spec").read_text()
-    (tmp / "rivulo.spec").write_text(spec.replace("@VERSION@", VERSION)
-                                   .replace("@TREE@", str(tree)))
+    (tmp / "rivulo.spec").write_text(spec.replace("@VERSION@", VERSION).replace("@TREE@", str(tree))
+                                   .replace("@POST@", post).replace("@POSTUN@", postun))
     run("rpmbuild", "--define", f"_topdir {tmp / 'rpm'}", "-bb", tmp / "rivulo.spec")
     rpm, = (tmp / "rpm/RPMS").rglob("*.rpm")
     copy(rpm, DIST / rpm.name)
@@ -273,10 +281,16 @@ def linux(tmp):
     (tree / "DEBIAN").mkdir()
     (tree / "DEBIAN/control").write_text(
         (ROOT / "packaging/control").read_text().replace("@VERSION@", VERSION))
+    for name, script in zip(("postinst", "postrm"), package_hooks(tree, "apt"), strict=True):
+        path = tree / "DEBIAN" / name
+        path.write_text("#!/bin/sh\n" + script)
+        path.chmod(0o755)
     run("dpkg-deb", "--root-owner-group", "--build", tree, deb)
     run("dpkg-deb", "-x", deb, tmp / "deb")
     verify(tmp / "deb/opt/rivulo")
 
+
+def appimage(tmp, binary, desktop, icon):
     app = tmp / "Rivulo.AppDir"
     shutil.copytree(binary, app / "usr/bin")
     copy(desktop, app / "rivulo.desktop")

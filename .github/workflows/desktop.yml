@@ -93,6 +93,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python -B tests/release_assets.py
+          python -B tests/linux_repo.py
           python -B tests/updates.py
       - name: Exercise download capture in an isolated Chrome for Testing profile
         if: runner.os == 'Linux'

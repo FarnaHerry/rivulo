@@ -10,7 +10,7 @@ Rivulo 是一款开源桌面下载器，内置 aria2-next，支持断点续传�
 | --- | --- |
 | Windows x86_64 | 运行以 `-Setup.exe` 结尾的安装程序，或解压便携版 ZIP 后启动 `rivulo.exe` |
 | macOS Apple Silicon | 解压 ZIP，将 `Rivulo.app` 拖入「应用程序」 |
-| Linux x86_64 | 通过 [APT 或 DNF](docs/user-guide.md#linux-软件源) 安装并更新，或下载 DEB、RPM、AppImage、tar.gz |
+| Linux x86_64 | 直接安装 DEB 或 RPM 时会检测并补充 [APT 或 DNF 软件源](docs/user-guide.md#linux-软件源)，后续可随系统更新。也可下载 AppImage 或 tar.gz |
 
 从 0.1.6 起，可在「设置 → 关于」检查更新。Windows 安装版、macOS 应用和 Linux AppImage 支持下载并验证更新，确认后安装并重启。0.1.5 及更早版本需先[手动升级](docs/user-guide.md#安装与更新)。
 
@@ -21,6 +21,8 @@ Windows 版本尚无 Authenticode 签名，macOS 版本未公证。详见 [Code 
 1. 点击右上角「＋」，粘贴链接或选择本地种子文件。
 2. 确认文件名和保存位置，点击「开始下载」。任务卡片左侧用图标区分文件类型，悬停可查看类别。状态标签显示实时速度和连接数。缩窄窗口时侧栏收起为图标，任务卡片保持等高。可按文件名搜索，按名称、大小或添加时间排序。在列表底部选择每页条数，或修改当前页码后按回车跳转。
 3. 想从浏览器发起下载，打开侧栏「浏览器扩展」，Chrome、Chromium 和 [Firefox 140 及以上](https://addons.mozilla.org/firefox/addon/rivulo/) 可选「从商店安装」，也可用「快速安装」加载离线扩展。自动接管默认关闭，仅接管[符合条件的 HTTP(S) 链接](docs/browser-extension.md#自动接管)。
+
+主窗口和浏览器下载确认窗在 Windows、macOS 和 Linux 上统一使用圆角外框，最大化或全屏时切换为直角。
 
 移除记录默认保留本地文件。系统托盘可用时，关闭主窗口默认将 Rivulo 收至托盘，下载继续进行。后台下载完成或失败时，Rivulo 默认发送系统通知，可在「设置 → 常规」关闭。Linux 桌面支持通知操作时，点击通知可唤回主窗口。要退出程序，请在托盘菜单选择「退出」。
 

@@ -34,7 +34,7 @@ main() {
     echo "Rivulo signing key: $actual"
     if [[ $manager == apt ]]; then
         install -Dm644 "$tmp/key.asc" /etc/apt/keyrings/rivulo.asc
-        echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rivulo.asc] $base/apt stable main" > "$tmp/rivulo.list"
+        echo "@APT_CONFIG@" > "$tmp/rivulo.list"
         install -Dm644 "$tmp/rivulo.list" /etc/apt/sources.list.d/rivulo.list
         if [[ ${1:-} != --repo-only ]]; then
             apt-get update

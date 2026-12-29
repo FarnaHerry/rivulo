@@ -65,6 +65,8 @@ Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定
 
 正式发布前，核对构建提交，将各平台安装包、便携包、引擎源码包和 `SHA256SUMS` 上传到 Release 草稿，逐项核对校验值。
 
+DEB、RPM 和 Pages 安装脚本共用 [Linux 软件源配置](../scripts/linux_repo.py)。安装包在首次配置时离线检测已有源，用 `/var/lib/rivulo/repo-apt` 或 `repo-dnf` 记录已处理状态和新建文件的校验值。升级时保留用户选择，清除时仅删除未改动的自建文件。打包后运行 `python -B tests/linux_repo.py` 验证实际产物。
+
 [Pages 工作流](../.github/workflows/pages.yml) 从最新正式版生成下载页和签名软件源。签名使用仓库 Secret `RIVULO_REPO_SIGNING_KEY`，对应[仓库公钥](../packaging/rivulo.asc)。若自动发布未触发该工作流，可从 main 手动运行。部署后检查下载链接、校验清单及 APT、DNF 签名。
 
 ### 桌面更新签名

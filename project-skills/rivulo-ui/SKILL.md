@@ -16,6 +16,7 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 - 「关于」页通过 [updates.cppm](../../src/ui/updates.cppm) 调用 DesktopUpdater。使用应用级任务，自动检查遵守偏好并跳过 UI 冒烟模式。下载和安装分别确认，交接前复查活动任务、排队任务和下载弹窗。浏览器确认窗关闭后仍保留句柄，须用 `IsOpen()` 判断。便携版和包管理器安装不原地替换。
 
 - 使用 `WindowChromeMode::Custom` 和 `WindowTitleBar`，保留平台窗口控制区。Linux 在 GTK 初始化前设置程序名 `rivulo`，与窗口图标名、[桌面启动项](../../packaging/rivulo.desktop)及 hicolor 图标保持一致。
+- 主窗口和浏览器下载确认窗通过 `WindowContent` 共用[原生窗口裁剪](../../src/ui/window_frame.cpp)。外框四角半径为 14 个逻辑像素，最大化或全屏时取消圆角。
 - [Windows 安装向导](../../packaging/windows/installer.cpp.in)沿用 HuxerUI 的单栏布局、安装会话与翻译，使用 Rivulo 的不透明主题、标题栏和图标。更新框架后核对两份 WiX 模板、提示按钮、托盘退出说明和实际窗口。强制关闭需单独确认。
 - 系统最小化保留任务栏入口。仅主窗口关闭时按 `closeToTray` 收至可用托盘，否则退出。普通模式隐藏窗口，轻量模式释放窗口并在唤回时重建。托盘、通知、队列和草稿由应用保留。
 - 下载结果按任务状态变化判断，跳过历史恢复和重复状态。前台用 Toast，后台尊重通知开关。Windows Win32 在启动前注册 HuxerUI 通知身份，macOS 按设置请求授权。Linux 用应用级 GIO 代理异步发送 D-Bus 通知，仅将本实例通知的默认动作投递到 UI 线程，复用托盘恢复流程。系统通知只包含结果和文件名。

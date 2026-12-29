@@ -30,14 +30,16 @@
 
 发行包以 Ubuntu 24.04 的 glibc 2.39 和 GTK 4.14 为基线。便携版也需要系统提供 GTK 4、libepoxy、libsoup 3 和桌面字体。
 
-- DEB 和 RPM 可以用系统包管理器安装。要随系统更新，请添加下方软件源。
+- 直接安装新版 DEB 或 RPM 时，安装包会检查 Rivulo 软件源，缺少时用随包公钥和配置启用更新。已有配置会保留。0.1.14 及更早版本可用下方脚本补充软件源。
 - 解压 tar.gz 后运行 `Rivulo/rivulo`。AppImage 需要执行权限，缺少 FUSE 时可加 `--appimage-extract-and-run`。
 - Wayland 下若任务栏没有图标，请安装软件包或集成桌面启动项，以便系统匹配 `rivulo.desktop`。
 - 任务列表的文件夹按钮会请求文件管理器定位下载内容。文件尚未生成或已移走时，可打开仍存在的父目录。Wayland 使用当前窗口发起系统请求，取消或拒绝后停止。X11 下若系统启动器不可用，可用 `xdg-open` 打开目录。
 
 ### Linux 软件源
 
-兼容的 x86_64 Ubuntu、Debian 或 Fedora 系统需要 curl 和 GnuPG。先下载并检查[安装脚本](https://farnaherry.github.io/rivulo/setup-repo.sh)，再选择一种方式运行。
+直接安装 DEB 或 RPM 时，配置软件源无需联网，也无需单独运行脚本。APT 使用专用的 Signed-By 公钥。DNF 会校验仓库元数据和软件包签名，支持自动导入的 DNF5 会读取安装包放入系统信任目录的公钥。如果首次刷新或升级时提示导入，请核对指纹 `463B06853640ECA2D99F7BE4DC5045F159EE4EEA`。后续运行 `sudo apt update && sudo apt upgrade` 或 `sudo dnf upgrade` 即可更新。
+
+如果系统要求本地 RPM 也必须带签名，请通过下方脚本从 DNF 仓库安装签名版。脚本适用于兼容的 x86_64 Ubuntu、Debian 或 Fedora 系统，需要 curl 和 GnuPG。先下载并检查[安装脚本](https://farnaherry.github.io/rivulo/setup-repo.sh)，再选择一种方式运行。
 
 ```sh
 curl -fsSLO https://farnaherry.github.io/rivulo/setup-repo.sh
@@ -46,10 +48,10 @@ curl -fsSLO https://farnaherry.github.io/rivulo/setup-repo.sh
 | 操作 | 命令 |
 | --- | --- |
 | 配置软件源并安装 | `sudo bash setup-repo.sh` |
-| 仅添加软件源，适用于已安装 DEB 或 RPM 的用户 | `sudo bash setup-repo.sh --repo-only` |
+| 给旧版补充软件源，或重新启用已移除的软件源 | `sudo bash setup-repo.sh --repo-only` |
 | 移除软件源，保留已安装的软件和 RPM 密钥环 | `sudo bash setup-repo.sh --uninstall` |
 
-脚本会核对公钥指纹 `463B06853640ECA2D99F7BE4DC5045F159EE4EEA`。APT 使用独立的 Signed-By 公钥，DNF 校验仓库元数据和软件包签名。添加后用 `sudo apt update && sudo apt upgrade` 或 `sudo dnf upgrade` 更新。
+脚本添加软件源前会核对上述公钥指纹。手动禁用或移除软件源后，后续升级会保留这一选择。`sudo apt purge rivulo` 或 `sudo dnf remove rivulo` 会清理安装包自行添加且未修改的配置，普通的 `apt remove` 会保留配置。
 
 ## 管理下载
 
