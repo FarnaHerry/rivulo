@@ -219,10 +219,11 @@ export void menuTheme(bool dark, [[maybe_unused]] bool follow) {
 }
 
 export enum class Browser { chrome, edge, chromium, firefox };
-export enum class Result { idle, preparing, missing, error, ready };
+export enum class Result { idle, preparing, disconnecting, missing, error, ready };
 export struct Installation {
     Result result = Result::idle;
     fs::path selection, binary;
+    bool busy() const { return result == Result::preparing || result == Result::disconnecting; }
     bool operator==(const Installation&) const = default;
 };
 
@@ -302,6 +303,8 @@ export bool allowedOrigin(std::string_view caller, const fs::path& root, const f
     const auto id = caller.substr(prefix.size(), 32);
     if (id.find_first_not_of("abcdefghijklmnop") != std::string_view::npos) return false;
     if (caller == origin || id == chromeId || id == edgeId) return true;
+    // Developer registrations are only supported outside the Store package.
+    if (packagedMsix()) return false;
     auto registered = [&](const fs::path& dir) {
         std::ifstream file(dir / "NativeMessagingHosts" / (std::string(host) + ".json"));
         if (!file) return false;
@@ -658,6 +661,136 @@ export bool openProjectUrl(const std::string& url) {
 #endif
 }
 
+#ifdef _WIN32
+constexpr std::array browserProducts{LR"(Google\Chrome)", LR"(Microsoft\Edge)", L"Chromium", L"Mozilla"};
+
+std::wstring hostKey(std::size_t index) {
+    return std::wstring(L"Software\\") + browserProducts.at(index) + L"\\NativeMessagingHosts\\" +
+           fs::path(host).wstring();
+}
+
+fs::path hostDirectory(const fs::path& root, bool firefox) {
+    return root / (firefox ? "FirefoxNativeMessagingHosts" : "NativeMessagingHosts");
+}
+
+fs::path localAppData() {
+    wchar_t* raw = nullptr;
+    std::size_t length = 0;
+    if (_wdupenv_s(&raw, &length, L"LOCALAPPDATA")) return {};
+    std::unique_ptr<wchar_t, decltype(&std::free)> local(raw, std::free);
+    return length > 1 ? fs::path(raw) : fs::path{};
+}
+
+fs::path storeAlias(const fs::path& local) {
+    return local / "Microsoft" / "WindowsApps" / "rivulo.exe";
+}
+
+// Resolve the live package identity, including for custom test packages. A
+// portable recovery after uninstall can only target the published identity.
+fs::path storeHostRoot(const fs::path& local) {
+    if (!local.is_absolute()) return {};
+    wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH];
+    UINT32 length = std::size(family);
+    auto status = GetCurrentPackageFamilyName(&length, family);
+    if (status != ERROR_SUCCESS && status != APPMODEL_ERROR_NO_PACKAGE) return {};
+    return local / "Packages" / (status == ERROR_SUCCESS ? family : L"farna.Rivulo_kghzxjve4eqxj") / "LocalState";
+}
+
+// The three Chromium products can share one manifest. Remove only matching
+// default values, never a registry tree or another install's registration.
+bool unregisterHost(const std::wstring& key, const fs::path& file, bool keepKey) {
+    HKEY handle = nullptr;
+    auto status = RegOpenKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &handle);
+    if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return true;
+    if (status != ERROR_SUCCESS) return false;
+    std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> close(handle, RegCloseKey);
+    std::wstring value(32768, L'\0');
+    DWORD bytes = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+    status = RegGetValueW(handle, nullptr, nullptr, RRF_RT_REG_SZ, nullptr, value.data(), &bytes);
+    if (status == ERROR_SUCCESS) {
+        if (bytes < sizeof(wchar_t)) return false;
+        value.resize(bytes / sizeof(wchar_t) - 1);
+        if (file.empty() || value != file.native()) return true;
+        if (RegDeleteValueW(handle, nullptr) != ERROR_SUCCESS) return false;
+    } else if (status != ERROR_FILE_NOT_FOUND) return false;
+    // Windows materializes excluded keys at activation. Deleting a leaf and
+    // recreating it in this session can make the new value package-private.
+    if (keepKey) return true;
+    DWORD children = 0, values = 0;
+    if (RegQueryInfoKeyW(handle, nullptr, nullptr, nullptr, &children, nullptr, nullptr,
+                         &values, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) return false;
+    return children || values || RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str()) == ERROR_SUCCESS;
+}
+
+bool disconnectFamily(const fs::path& root, const fs::path& program, bool firefox,
+                      bool missingOnly, bool keepKeys) try {
+    auto dir = hostDirectory(root, firefox);
+    auto file = dir / (std::string(host) + ".json");
+    for (const auto& path : {root, dir, file}) {
+        auto attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            auto error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return false;
+        } else if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) return false;
+    }
+    const bool present = fs::exists(file);
+    if (missingOnly && present && keepKeys) return true;
+    if (present && !missingOnly) {
+        std::ifstream input(file, std::ios::binary);
+        auto doc = nlohmann::json::parse(input, nullptr, false);
+        if (!doc.is_object() || doc["name"] != host || doc["type"] != "stdio" ||
+            !doc["path"].is_string()) return false;
+        auto path = program.u8string();
+        if (doc["path"] != std::string(path.begin(), path.end())) return false;
+    }
+    bool ok = true;
+    // With a live manifest, a sweep may only remove empty sibling keys.
+    const auto target = missingOnly && present ? fs::path{} : file;
+    for (std::size_t i = 0; i < browserProducts.size(); ++i)
+        if ((i == static_cast<std::size_t>(Browser::firefox)) == firefox && !unregisterHost(hostKey(i), target, keepKeys))
+            ok = false;
+    if (!ok || missingOnly) return ok; // Keep live files and any files needed for retry.
+    if (present) fs::remove(file);
+    if (fs::is_directory(dir) && fs::is_empty(dir)) fs::remove(dir);
+    return true;
+} catch (const std::exception&) {
+    return false;
+}
+
+export bool disconnectBrowsers(const fs::path& program, const fs::path& root, bool keepKeys = false) {
+    if (!root.is_absolute() || !program.is_absolute()) return false;
+    bool chromium = disconnectFamily(root, program, false, false, keepKeys);
+    bool firefox = disconnectFamily(root, program, true, false, keepKeys);
+    return chromium && firefox;
+}
+
+// On desktop startup after a reinstall, remove stale mappings before a
+// shared Chromium manifest can be recreated. Never touch a live manifest.
+export bool pruneMissingMsixHosts(bool keepKeys = false) try {
+    auto local = localAppData();
+    auto root = storeHostRoot(local);
+    if (root.empty()) return false;
+    bool chromium = disconnectFamily(root, storeAlias(local), false, true, keepKeys);
+    bool firefox = disconnectFamily(root, storeAlias(local), true, true, keepKeys);
+    return chromium && firefox;
+} catch (const std::exception&) {
+    return false;
+}
+
+export bool disconnectMsix(bool keepKeys = false) try {
+    auto local = localAppData();
+    auto root = storeHostRoot(local);
+    if (root.empty()) return false;
+    if (packagedMsix()) return disconnectBrowsers(storeAlias(local), root, keepKeys);
+    // Recovery never deletes files inside a live package from outside it.
+    // Older test builds used two excluded folders under LocalAppData\Rivulo.
+    bool current = pruneMissingMsixHosts();
+    return disconnectBrowsers(storeAlias(local), local / "Rivulo") && current;
+} catch (const std::exception&) {
+    return false;
+}
+#endif
+
 // Called only from an explicit browser selection. Keep unpacked files at a stable
 // path across versioned installs and ephemeral AppImage mounts.
 export Installation install(Browser browser, fs::path program, fs::path source, fs::path root, bool store) try {
@@ -669,6 +802,13 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     auto binary = browserPath(browser);
     if (binary.empty()) return {Result::missing};
     auto dest = root;
+    if (packagedMsix()) {
+        auto local = localAppData();
+        root = storeHostRoot(local);
+        if (root.empty()) return {Result::error};
+        program = storeAlias(local);
+        dest = root; // Windows removes both JSON and offline extension files with the package.
+    }
 #else
     auto home = std::getenv("HOME");
     if (!home || !*home) return {Result::error};
@@ -704,16 +844,6 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
         }
         selection = firefox ? folder / "manifest.json" : folder;
     }
-#ifdef _WIN32
-    if (packagedMsix()) {
-        wchar_t* raw = nullptr;
-        std::size_t length = 0;
-        if (_wdupenv_s(&raw, &length, L"LOCALAPPDATA") || !raw || !length)
-            return {Result::error};
-        std::unique_ptr<wchar_t, decltype(&std::free)> local(raw, std::free);
-        program = fs::path(raw) / "Microsoft" / "WindowsApps" / "rivulo.exe";
-    }
-#endif
     auto path = fs::absolute(program).u8string();
     nlohmann::json doc = nlohmann::json::object();
     doc["name"] = host;
@@ -732,7 +862,7 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
         doc["allowed_origins"] = std::move(allowed);
     }
 #ifdef _WIN32
-    dest /= firefox ? "FirefoxNativeMessagingHosts" : "NativeMessagingHosts";
+    dest = hostDirectory(dest, firefox);
 #elif defined(__APPLE__)
     dest /= "NativeMessagingHosts";
 #else
@@ -745,8 +875,7 @@ export Installation install(Browser browser, fs::path program, fs::path source, 
     out.close();
     if (!out) return {Result::error};
 #ifdef _WIN32
-    auto product = std::array{LR"(Google\Chrome)", LR"(Microsoft\Edge)", L"Chromium", L"Mozilla"}.at(i);
-    auto key = std::wstring(L"Software\\") + product + L"\\NativeMessagingHosts\\" + fs::path(host).wstring();
+    auto key = hostKey(i);
     if (RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, REG_SZ, file.c_str(),
                         static_cast<DWORD>((file.native().size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS)
         return {Result::error};

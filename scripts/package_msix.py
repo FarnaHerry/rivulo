@@ -30,13 +30,13 @@ def find_makeappx():
     candidates = []
     for folder in base.glob("10.*") if base.is_dir() else []:
         exe = folder / "x64/makeappx.exe"
-        if exe.is_file() and tuple(map(int, folder.name.split(".")[1:])) >= (0, 19041, 0):
+        if exe.is_file() and tuple(map(int, folder.name.split(".")[1:])) >= (0, 22000, 0):
             candidates.append((tuple(map(int, folder.name.split(".")[1:])), exe))
-    if shutil.which("makeappx.exe"):
-        return Path(shutil.which("makeappx.exe"))
-    if not candidates:
-        raise SystemExit("makeappx.exe not found; install the Windows 10/11 SDK")
-    return max(candidates, key=lambda item: item[0])[1]
+    if candidates:
+        return max(candidates, key=lambda item: item[0])[1]
+    if tool := shutil.which("makeappx.exe"):
+        return Path(tool)
+    raise SystemExit("makeappx.exe not found; install the Windows 11 SDK")
 
 
 def store_version(version):
@@ -51,7 +51,7 @@ def store_version(version):
 
 
 def make_icons(folder):
-    icons = {"StoreLogo.png": 88, "Square44x44Logo.png": 44, "Square150x150Logo.png": 150}
+    icons = {"StoreLogo.png": 50, "Square44x44Logo.png": 44, "Square150x150Logo.png": 150}
     folder.mkdir(parents=True, exist_ok=True)
     sharp = ROOT / "target/brand/node_modules/sharp"
     node = shutil.which("node")
@@ -67,9 +67,16 @@ def make_icons(folder):
         )
         subprocess.run([node, "-e", script], check=True)
         return
-    fallback = ROOT / "vendor/rivulo-extension/extension/icon128.png"
-    for name in icons:
-        shutil.copy2(fallback, folder / name)
+    raise SystemExit("Install Node.js and run npm install --prefix target/brand sharp@0.34.5")
+
+
+def embed_dpi_manifest(makeappx, executable):
+    # Change only the unsigned staging copy, never the shared release binary.
+    mt = makeappx.with_name("mt.exe")
+    if not mt.is_file():
+        raise SystemExit("Install the Windows 11 SDK including mt.exe next to makeappx.exe")
+    subprocess.run([mt, "-nologo", "-manifest", ROOT / "packaging/msix/rivulo.exe.manifest",
+                    f"-outputresource:{executable};#1"], check=True)
 
 
 def main():
@@ -83,6 +90,8 @@ def main():
         raise SystemExit("Invalid MSIX identity name or publisher")
 
     pkg = load_release_packager()
+    if not pkg.WINDOWS or pkg.ARCH != "x86_64":
+        raise SystemExit("The Store package requires an x64 Windows build")
     if not (pkg.EXTENSION / "manifest.json").is_file():
         raise SystemExit("Run git submodule update --init vendor/rivulo-extension before packaging")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -90,7 +99,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="rivulo-msix-") as tmp:
         payload = Path(tmp) / "payload"
-        pkg.stage(payload)
+        pkg.stage(payload, store=True)
         for extra in payload.glob("rivulo.msi-install"):
             extra.unlink()
         template = (ROOT / "packaging/msix/AppxManifest.xml").read_text(encoding="utf-8")
@@ -101,7 +110,9 @@ def main():
                     .replace("@VERSION@", store_version(pkg.VERSION)))
         (payload / "AppxManifest.xml").write_text(manifest, encoding="utf-8", newline="\n")
         make_icons(payload / "images")
-        subprocess.run([str(find_makeappx()), "pack", "/d", str(payload), "/p", str(archive), "/o"], check=True)
+        makeappx = find_makeappx()
+        embed_dpi_manifest(makeappx, payload / "rivulo.exe")
+        subprocess.run([makeappx, "pack", "/d", payload, "/p", archive, "/o"], check=True)
 
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None

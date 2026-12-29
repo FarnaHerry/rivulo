@@ -52,7 +52,8 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - 打包及 Pages 脚本使用 Python 3.11+。桌面版本核对 [mcpp.toml](../../mcpp.toml)、关于页和 MCP。按 [Desktop 工作流](../../.github/workflows/desktop.yml) 在各目标系统构建并执行 `python scripts/package.py`。从发行目录外启动，检查引擎、扩展和窗口生命周期。
 - Windows 使用 [HuxerUI 安装向导](../../packaging/windows/CMakeLists.txt)，保留项目 ID 和升级 GUID。仅在 GitHub 托管的临时运行器静默安装、核对 ZIP 内容、启动和卸载。
 - 变更 Windows 打包时核对[签名策略](../../docs/code-signing.md)。普通打包后运行 `python -B tests/windows_signing.py` 检查进程列表、安装目录、关闭策略、签名 XML、WiX 引擎和未签名文件拒绝流程。正式签名须单独审批。
-- Store MSIX 包用 `python scripts/package_msix.py` 单独生成（未签名 `.msix`，商店代签），核对默认标识与 Partner Center 产品标识一致，并用自签测试副本和 WACK 验证安装、原生通信别名拉起和卸载。
+- Store MSIX 用 Windows 11 SDK、Node.js 和 `npm install --prefix target/brand sharp@0.34.5`。运行 `mcpp build --release --features Lib-DesktopUpdater/store-managed` 后执行 `python scripts/package_msix.py`。切回普通包须重新构建默认 Release。核对 Partner Center 标识，运行 `mcpp test windows_hosts` 和 `python -B tests/msix.py --package <包路径>` 检查更新方式、引擎、图标、DPI 和排除项。
+- 按[核验步骤](../../packaging/msix/review.md)实测签名副本，按哈希保存 WACK XML 和 DPI 跟踪文件。主窗口打开时运行 `.\tests\msix_dpi.ps1 -Package <包路径>`。直接卸载后用 `--removed --expect chrome` 核对残余映射和文件移除情况，另测重装启动、便携版补清理、同进程断开重连。桌面运行时可用 `--allow-empty`，断开并正常退出及补清理后须严格检查。
 - 桌面安装包保留固定版本的离线扩展，发行附件不再上传扩展 ZIP。x86 发行文件名用 `x86_64`，保留 dpkg 和 APT 原生架构字段及历史文件名兼容。
 - Linux 打包后用 `python -B tests/linux_repo.py` 对比 DEB、RPM 和 Pages 脚本的公钥及源配置，验证重复安装、冲突、停用和清理。用临时根目录复测旧包升级，隔离 APT 和 DNF 缓存及密钥环。
 - 发布前核对构建提交、附件清单、SHA-256、引擎对应源码与许可。用 [publish_pages.py](../../scripts/publish_pages.py) 的 `verify` 校验发行目录，0.1.6 及更早桌面版仍需核对两份扩展 ZIP。

@@ -42,8 +42,24 @@ def main():
     text = subprocess.check_output(["git", "-C", updater, "show", "HEAD:mcpp.toml"], text=True)
     text = (text[:text.index("[dependencies]")] + '[dependencies]\nhuxerui.huxerui = { path = "../HuxerUI" }\n\n'
             + text[text.index("[targets."):])
+    text += '\n[features.store-managed]\nsources = []\n'
     if text != manifest.read_text("utf8"):
         manifest.write_text(text, encoding="utf8", newline="\n")
+    # Select exactly one Windows backend. The default still supports WiX.
+    build = updater / "build.mcpp"
+    original = 'mcpp::source((root + "/platform/windows/src/updater_windows.cpp").c_str());'
+    replacement = '''const char* backend = mcpp::has_feature("store-managed")
+            ? "/platform/windows/src/updater_store.cpp" : "/platform/windows/src/updater_windows.cpp";
+        mcpp::source((root + backend).c_str());'''
+    rules = build.read_text("utf8")
+    if replacement not in rules:
+        if rules.count(original) != 1:
+            raise RuntimeError("DesktopUpdater platform selection changed")
+        build.write_text(rules.replace(original, replacement), encoding="utf8", newline="\n")
+    store = updater / "platform/windows/src/updater_store.cpp"
+    source = (ROOT / "packaging/msix/updater_store.cpp").read_text("utf8")
+    if not store.exists() or store.read_text("utf8") != source:
+        store.write_text(source, encoding="utf8", newline="\n")
     extractor = updater / "src/archive_extract.cpp"
     native_only = (ROOT / "packaging/native_only.cpp").read_text("utf8")
     if native_only != extractor.read_text("utf8"):

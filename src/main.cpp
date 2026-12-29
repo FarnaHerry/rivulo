@@ -269,6 +269,11 @@ int main(int argc, char** argv) try {
         return rivulo::ui::run(exe, instance.root, downloads(), program, arg(1) != "--browser-open");
     }
     if (argc == 2 && arg(1) == "mcp") return rivulo::inbox::mcp(stateDirectory());
+#ifdef _WIN32
+    // Also usable from a portable copy after the Store package has been removed.
+    if (argc == 2 && arg(1) == "disconnect-msix")
+        return rivulo::desktop::disconnectMsix() ? 0 : 1;
+#endif
     if (arg(1).starts_with("chrome-extension://")) {
         if (!rivulo::desktop::allowedOrigin(arg(1), stateDirectory(), program)) return 2;
         return rivulo::inbox::nativeHost(stateDirectory(), program);

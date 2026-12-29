@@ -27,6 +27,17 @@ MCP 客户端使用以下配置。把 `command` 替换为本机可执行文件�
 
 通过标准输入输出调用 `propose_download`，参数为 `{"url":"https://example.org/file.zip"}`。调用成功表示链接已提交，仍需用户在桌面端确认。
 
+## 清理 Windows MSIX 浏览器连接
+
+如果卸载 MSIX 前没有断开浏览器，可在同一 Windows 用户下从支持此命令的便携版目录运行以下 PowerShell 命令。
+
+```powershell
+$process = Start-Process -FilePath .\rivulo.exe -ArgumentList disconnect-msix -Wait -PassThru
+$process.ExitCode
+```
+
+便携版检查当前用户的四个 Rivulo 宿主键，清理指向默认包族 `farna.Rivulo_kghzxjve4eqxj` 的 LocalState 下已丢失 JSON 的注册项，不删除已安装包内的文件。它也兼容早期测试包的两个外部宿主目录，核对已有 JSON 的宿主名、类型和执行别名后再移除。已安装的 MSIX 版本运行该命令相当于「断开所有浏览器」，只处理当前包。返回 0 表示处理完成或没有匹配项。返回 1 表示未能完成清理，例如 JSON 损坏、指向其他安装或权限不足。不会卸载应用或扩展。
+
 ## 直接下载
 
 ```sh

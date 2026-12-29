@@ -683,6 +683,51 @@ View panel(std::string title, Glyph iconId, View body, const ColorScheme& c, Vie
          CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+export {
+[[huxerui::composable]]
+View BrowserControls(huxerui::State<std::size_t> selected, huxerui::State<desktop::Installation> state,
+                     std::function<void(bool)> prepare, std::function<void()> disconnect = {}) {
+  using desktop::Browser;
+  using desktop::Result;
+  const auto& c = UseTheme().colors;
+  const auto browser = static_cast<Browser>(selected.Get());
+  const auto result = state->result;
+  const bool busy = state->busy();
+  const bool hasStore = !desktop::storePage(browser).empty();
+  const bool firefox = browser == Browser::firefox;
+  auto status = !hasStore ? msg::installInfo : firefox ? msg::firefoxStoreInfo : msg::storeInfo;
+  if (result == Result::preparing) status = msg::installing;
+  if (result == Result::disconnecting) status = msg::disconnecting;
+  if (result == Result::ready) {
+    if (state->selection.empty()) status = firefox ? msg::firefoxStoreDone : msg::storeDone;
+    else status = firefox ? msg::firefoxDone : msg::installDone;
+  }
+  auto images = std::array{::app::images::chrome, ::app::images::edge,
+                           ::app::images::chromium, ::app::images::firefox};
+  return Column {
+    Row {
+      Select(std::array{0, 1, 2, 3}, selected, [images](int i) {
+        constexpr std::array names{"Google Chrome", "Microsoft Edge", "Chromium", "Mozilla Firefox"};
+        return Row{Image(images[i]).With(Frame{20, 20}), Text(names[i]).With(FontSize(14))}
+            .With(Semantics{.label = names[i]}, Spacing(8), CrossAlign(CrossAxisAlignment::Center)).Key(i);
+      }).OnChanged([selected, state](std::size_t i) {
+        if (state->busy() || i == selected.Get()) return;
+        selected = i;
+        state = desktop::Installation{};
+      }).With(Grow(), Enabled(!busy)),
+      !hasStore ? View{} : View(Button(UseString(msg::storeInstall))
+          .With(Enabled(!busy)).OnClick([prepare] { prepare(true); })),
+      Button(UseString(msg::install)).With(Enabled(!busy)).OnClick([prepare] { prepare(false); }),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
+    Text(UseString(status)).With(FontSize(13), Foreground(c.on_surface_variant)),
+    !disconnect ? View{} : View(Row {
+      Text(UseString(msg::disconnectHint)).With(FontSize(13), Foreground(c.on_surface_variant), Grow()),
+      Button(UseString(msg::disconnectBrowsers)).With(Enabled(!busy)).OnClick(disconnect),
+    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center))),
+  }.With(Spacing(10), CrossAlign(CrossAxisAlignment::Stretch));
+}
+}
+
 [[huxerui::composable]]
 View Extensions(ModelPtr model) {
   using desktop::Browser;
@@ -695,13 +740,11 @@ View Extensions(ModelPtr model) {
   auto state = model->installation;
   auto selected = model->browser;
   auto browser = static_cast<Browser>(selected.Get());
-  auto result = state->result;
-  bool busy = result == Result::preparing;
   auto copied = UseString(msg::copied), failed = UseString(msg::copyFailed);
   auto missing = UseString(msg::noBrowser), installError = UseString(msg::installError);
   auto openFailed = UseString(msg::openFailed);
   auto prepare = [=](bool store) {
-    if (state->result == Result::preparing) return;
+    if (state->busy()) return;
     state = desktop::Installation{Result::preparing};
     scope.Launch([state, clipboard, browser, store, model, missing, installError, openFailed, copied, failed]() -> Task<void> {
       auto prepared = co_await RunWorker([browser, store] {
@@ -726,35 +769,27 @@ View Extensions(ModelPtr model) {
       state = std::move(prepared);
     });
   };
+  std::function<void()> disconnect;
+#ifdef _WIN32
+  auto done = UseString(msg::disconnected), error = UseString(msg::disconnectError);
+  disconnect = [=] {
+    if (state->busy()) return;
+    state = desktop::Installation{Result::disconnecting};
+    scope.Launch([state, model, done, error]() -> Task<void> {
+      bool ok = co_await RunWorker([] {
+        return desktop::packagedMsix() ? desktop::disconnectMsix(/*keepKeys=*/true)
+                                       : desktop::disconnectBrowsers(startup.program, startup.root);
+      });
+      state = desktop::Installation{};
+      model->toast(ok ? done : error);
+    });
+  };
+#endif
   auto path = state->selection;
   auto folderFailed = UseString(msg::extensionFolderError);
   auto copyLabel = UseString(msg::copyExtension), folderLabel = UseString(msg::extensionFolder);
-  const bool hasStore = !desktop::storePage(browser).empty();
-  const bool firefox = browser == Browser::firefox;
-  auto status = !hasStore ? msg::installInfo : firefox ? msg::firefoxStoreInfo : msg::storeInfo;
-  if (busy) status = msg::installing;
-  if (result == Result::ready) {
-    if (path.empty()) status = firefox ? msg::firefoxStoreDone : msg::storeDone;
-    else status = firefox ? msg::firefoxDone : msg::installDone;
-  }
-  auto images = std::array{::app::images::chrome, ::app::images::edge,
-                           ::app::images::chromium, ::app::images::firefox};
   return panel(UseString(msg::browserSetup), Glyph::link, Column {
-    Row {
-      Select(std::array{0, 1, 2, 3}, selected, [images](int i) {
-        constexpr std::array names{"Google Chrome", "Microsoft Edge", "Chromium", "Mozilla Firefox"};
-        return Row{Image(images[i]).With(Frame{20, 20}), Text(names[i]).With(FontSize(14))}
-            .With(Semantics{.label = names[i]}, Spacing(8), CrossAlign(CrossAxisAlignment::Center)).Key(i);
-      }).OnChanged([selected, state](std::size_t i) {
-        if (state->result == Result::preparing || i == selected.Get()) return;
-        selected = i;
-        state = desktop::Installation{};
-      }).With(Grow(), Enabled(!busy)),
-      !hasStore ? View{} : View(Button(UseString(msg::storeInstall))
-          .With(Enabled(!busy)).OnClick([prepare] { prepare(true); })),
-      Button(UseString(msg::install)).With(Enabled(!busy)).OnClick([prepare] { prepare(false); }),
-    }.With(Spacing(12), CrossAlign(CrossAxisAlignment::Center)),
-    Text(UseString(status)).With(FontSize(13), Foreground(c.on_surface_variant)),
+    BrowserControls(selected, state, prepare, disconnect),
     path.empty() ? View{} : View(Row {
         Text(displayPath(path)).With(FontSize(13), Grow()),
         IconButton(symbol(Glyph::link), copyLabel).With(Tooltip(copyLabel)).OnClick([=] {
@@ -2192,9 +2227,14 @@ export int run(const fs::path& exe, const fs::path& root, const fs::path& downlo
   startup = {exe, root, downloads, program, desktop::preferredBrowser(), background, updates::packaged(program)};
 #ifdef _WIN32
   desktop::registerNotifications(startup.packaged);
+  const bool msix = desktop::packagedMsix();
+  if (msix) desktop::pruneMissingMsixHosts(/*keepKeys=*/true);
 #endif
   int code = RunApplication();
   service.reset();
+#ifdef _WIN32
+  if (msix) desktop::pruneMissingMsixHosts();
+#endif
   return code;
 }
 }

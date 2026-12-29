@@ -44,8 +44,37 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def stage(folder):
-    exe, = (ROOT / "target").glob(f"*/*/bin/{PROGRAM}")
+def windows_release():
+    builds = []
+    for exe in (ROOT / "target").glob(f"{ARCH}-windows-msvc/*/bin/rivulo.exe"):
+        result = exe.parents[1] / "result.json"
+        if result.is_file():
+            data = json.loads(result.read_text(encoding="utf8"))["data"]
+            if data["status"] == "ok" and data["configuration"]["profile"] == "release":
+                builds.append(exe)
+    if len(builds) != 1:
+        raise SystemExit(f"Expected one successful {ARCH} release build")
+    return builds[0]
+
+
+def check_windows_updater(image, *, store):
+    # mcpp reuses the same release output directory when features change.
+    # Inspect the backend's capability message in the actual linked image.
+    managed = b"Microsoft Store manages Rivulo updates" in image
+    standalone = b"Application is packaged as MSIX / Microsoft Store and managed externally" in image
+    if managed != store or standalone == store:
+        features = " --features Lib-DesktopUpdater/store-managed" if store else ""
+        raise SystemExit("Unexpected Windows updater backend. Run mcpp build --release" + features)
+
+
+def stage(folder, *, exe=None, store=False):
+    if exe is None:
+        if WINDOWS:
+            exe = windows_release()
+        else:
+            exe, = (ROOT / "target").glob(f"*/*/bin/{PROGRAM}")
+    if WINDOWS:
+        check_windows_updater(exe.read_bytes(), store=store)
     output = exe.parent
     binary = folder / "Contents/MacOS" if MAC else folder
     docs = folder / "Contents/Resources" if MAC else folder
@@ -58,9 +87,13 @@ def stage(folder):
         shutil.copytree(output / "rivulo.resources", binary / "rivulo.resources")
     for dll in output.glob("*.dll"):
         copy(dll, binary / dll.name)
-    for doc in ("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md",
-                "docs/user-guide.md", "docs/browser-extension.md", "docs/cli.md"):
+    for doc in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
         copy(ROOT / doc, docs / doc)
+    if store:
+        copy(ROOT / "packaging/msix/help.md", docs / "README.md")
+    else:
+        for doc in ("README.md", "docs/user-guide.md", "docs/browser-extension.md", "docs/cli.md"):
+            copy(ROOT / doc, docs / doc)
     shutil.copytree(ROOT / "packaging/licenses", docs / "licenses")
     copy(ROOT / ".deps/HuxerUI/LICENSE", docs / "licenses/HuxerUI.txt")
     copy(ROOT / ".deps/Lib-DesktopUpdater/LICENSE", docs / "licenses/Lib-DesktopUpdater.txt")
