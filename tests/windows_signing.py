@@ -22,7 +22,12 @@ class SigningTest(unittest.TestCase):
         msi = ET.parse(shell / "Package.wxs")
         for document, element, kind in [(bundle, "Bundle", "bundle"), (msi, "Package", "msi")]:
             expected = uuid.uuid5(uuid.NAMESPACE_DNS, f"{package.APP_ID}.{kind}")
-            self.assertEqual(uuid.UUID(document.find(f"w:{element}", ns).get("UpgradeCode")), expected)
+            product = document.find(f"w:{element}", ns)
+            self.assertEqual(product.get("Name"), "Rivulo")
+            self.assertEqual(product.get("Manufacturer"), "Rivulo")
+            self.assertEqual(uuid.UUID(product.get("UpgradeCode")), expected)
+        for value in msi.findall(".//w:RegistryValue", ns):
+            self.assertEqual(value.get("Key"), rf"Software\{package.APP_ID}\Rivulo")
         variables = {v.get("Name"): v.get("Value") for v in bundle.findall(".//w:Variable", ns)}
         self.assertEqual(variables["HuxerUIMsiUpgradeCode"], msi.find("w:Package", ns).get("UpgradeCode"))
         self.assertEqual(variables["HuxerUIApplications"], rf"{package.PROGRAM};engines\{package.ENGINE}")
@@ -43,7 +48,9 @@ class SigningTest(unittest.TestCase):
             for item in entries:
                 self.assertEqual([node.tag for node in item], [ns + "authenticode-sign"])
                 self.assertNotIn("aria2", item.attrib["path"].lower())
-                if stage != "msi":
+                if stage == "msi":
+                    self.assertEqual(item.attrib["author"], "Rivulo")
+                else:
                     self.assertEqual(item.attrib["product-name"].lower(), "rivulo")
                     self.assertEqual(item.attrib["product-version"], "${version}")
 

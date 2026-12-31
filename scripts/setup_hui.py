@@ -117,6 +117,25 @@ def main():
     window_class.hIconSm = static_cast<HICON>(LoadImageW(window_class.hInstance, icon, IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));"""
         adapter.write_text(text.replace(anchor, anchor + icons), encoding="utf8", newline="\n")
+    # Preserve the notification ID while giving the user-facing shortcut a
+    # readable name. Use the same path for registration and unregistration.
+    windows = DEST / "platform/windows"
+    helper = windows / "rivulo_notification_shortcut.h"
+    source = (ROOT / "packaging/windows/notification_shortcut.h").read_text("utf8")
+    if not helper.exists() or helper.read_text("utf8") != source:
+        helper.write_text(source, encoding="utf8", newline="\n")
+    app = windows / "win32_application.cpp"
+    text = app.read_text("utf8")
+    if "rivulo::notificationShortcut(" not in text:
+        anchor = "  const auto shortcut = NotificationShortcutPath(identity.app_id);"
+        if text.count(anchor) != 2:
+            raise RuntimeError("HuxerUI notification shortcut registration changed")
+        replacement = """  const auto shortcut = rivulo::notificationShortcut(
+      NotificationShortcutPath(identity.app_id),
+      [&](const auto& path) { return MatchesNotificationShortcut(path, identity, executable); });"""
+        text = text.replace(anchor, replacement)
+        text = text.replace("#include <windows.h>", '#include <windows.h>\n#include "rivulo_notification_shortcut.h"', 1)
+        app.write_text(text, encoding="utf8", newline="\n")
     # Use the framework's CMake installer UI, not mcpp's generic bootstrapper.
     # The latter also provisions curl-for-win during ordinary app builds.
     rules = DEST / "buildtools/mcpp/huxerui-build-rules"

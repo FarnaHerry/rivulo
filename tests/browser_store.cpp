@@ -8,8 +8,8 @@ int main() {
     throw std::runtime_error("Unexpected Chrome Web Store URL");
   if (storePage(Browser::firefox) != "https://addons.mozilla.org/firefox/addon/rivulo/")
     throw std::runtime_error("Unexpected Firefox Add-ons URL");
-  if (!storePage(Browser::edge).empty())
-    throw std::runtime_error("Unexpected store link for an unpublished extension");
+  if (storePage(Browser::edge) != "https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje")
+    throw std::runtime_error("Unexpected Microsoft Edge Add-ons URL");
   if (packagedMsix())
     throw std::runtime_error("Test binary must not report MSIX package identity");
 }

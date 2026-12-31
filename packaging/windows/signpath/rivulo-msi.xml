@@ -3,7 +3,7 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <msi-file path="rivulo.msi" subject="Rivulo" author="io.github.farnaherry.rivulo">
+    <msi-file path="rivulo.msi" subject="Rivulo" author="Rivulo">
       <authenticode-sign />
     </msi-file>
   </zip-file>

@@ -84,8 +84,9 @@ int main() {
         auto binary = sandbox.local / binaries[i];
         fs::create_directories(binary.parent_path());
         std::ofstream(binary).close();
-        auto result = install(static_cast<Browser>(i), alias, "vendor/rivulo-extension/extension", root, i != 1);
+        auto result = install(static_cast<Browser>(i), alias, {}, root, true);
         check(result.result == Result::ready && result.binary == binary, "Host registration failed");
+        check(result.selection.empty() && !fs::exists(root / "extension"), "Store install prepared offline files");
         auto file = i == 3 ? firefox : chrome;
         check(read(i) == file, "Wrong registry mapping");
         auto example = nlohmann::json::parse(std::ifstream(i == 3 ? "packaging/msix/firefox.json" :
@@ -94,6 +95,9 @@ int main() {
         example["path"] = std::string(path.begin(), path.end());
         check(nlohmann::json::parse(std::ifstream(file)) == example, "Reviewer example differs from generated JSON");
     }
+    auto offline = install(Browser::edge, alias, "vendor/rivulo-extension/extension", root, false);
+    check(offline.result == Result::ready && offline.selection == root / "extension" && read(1) == chrome,
+          "Edge offline install failed");
     check(disconnectMsix() && disconnectMsix(), "Cleanup must be repeatable");
     for (std::size_t i = 0; i < binaries.size(); ++i) check(!exists(key(i)), "Empty host key left behind");
     check(!fs::exists(chrome.parent_path()) && !fs::exists(firefox.parent_path()), "Host directories remain");

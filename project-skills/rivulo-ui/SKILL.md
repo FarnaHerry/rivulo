@@ -39,7 +39,7 @@ description: 接入 HuxerUI 或修改窗口、托盘、页面交互、扩展安�
 
 ## 浏览器扩展
 
-- Chrome、Chromium 和 Firefox 的「从商店安装」先注册本机连接，再打开已核实的商店页面，不写入离线副本或剪贴板。Firefox 使用 [AMO 条目](https://addons.mozilla.org/firefox/addon/rivulo/)，「快速安装」仅临时加载。Edge 保持离线入口。
+- 「从商店安装」先注册本机连接，再打开对应商店，不写入离线副本或剪贴板。Chrome 和 Chromium 共用 Chrome 应用商店，Edge 使用 [Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje)，Firefox 使用 [AMO 条目](https://addons.mozilla.org/firefox/addon/rivulo/)。保留各浏览器的「快速安装」，Firefox 仅临时加载。
 - 快速安装由用户触发。后台准备扩展和原生宿主，UI 线程复制路径，后台打开管理页，保留浏览器确认步骤。增删或重命名资源时核对 [desktop.cppm](../../src/app/desktop.cppm) 的复制清单及离线包内容。升级提示依据协议兼容性。
 - Windows「断开所有浏览器」与安装互斥，后台注销本机宿主并提示结果，不移除浏览器中的扩展。MSIX 快速安装副本和宿主 JSON 分别存入包的 LocalState 下的不同目录。
 - 手动嗅探仅发送用户选中的链接。接管窗口和手动弹窗共用 `NewTask`，独立维护草稿。接管来源只读，显示域名、文件名和已知大小。将「取消」放在「用浏览器下载」左侧，关窗和 Esc 等同取消。

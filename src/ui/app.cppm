@@ -695,7 +695,8 @@ View BrowserControls(huxerui::State<std::size_t> selected, huxerui::State<deskto
   const bool busy = state->busy();
   const bool hasStore = !desktop::storePage(browser).empty();
   const bool firefox = browser == Browser::firefox;
-  auto status = !hasStore ? msg::installInfo : firefox ? msg::firefoxStoreInfo : msg::storeInfo;
+  auto status = !hasStore ? msg::installInfo : firefox ? msg::firefoxStoreInfo :
+                browser == Browser::edge ? msg::edgeStoreInfo : msg::storeInfo;
   if (result == Result::preparing) status = msg::installing;
   if (result == Result::disconnecting) status = msg::disconnecting;
   if (result == Result::ready) {
@@ -2117,8 +2118,9 @@ const Application application{
               model->settingsPage = SettingsPage::about;
             }
             if (std::string_view(smoke) == "monitor") model->page = DesktopPage::monitor;
-            if (std::string_view(smoke) == "firefox") {
-              model->browser = static_cast<std::size_t>(desktop::Browser::firefox);
+            if (std::string_view(smoke) == "edge" || std::string_view(smoke) == "firefox") {
+              auto browser = std::string_view(smoke) == "edge" ? desktop::Browser::edge : desktop::Browser::firefox;
+              model->browser = static_cast<std::size_t>(browser);
               model->page = DesktopPage::extensions;
             }
             scope.Launch([app]() -> Task<void> {

@@ -161,11 +161,13 @@ class EngineTest(unittest.TestCase):
             return json.loads(frame[4:])
         self.assertEqual(native({"op": "ping"}), {"protocol": 1, "running": False})
         chrome_store = "chrome-extension://ekiigopgflgldpmhahaekgaikohpkmop/"
-        self.assertNotEqual(chrome_store, origin)
-        self.assertEqual(native({"op": "ping"}, chrome_store), {"protocol": 1, "running": False})
-        self.assertEqual(native({"op": "review", "link": self.base + "/offline"}, chrome_store),
-                         {"status": "offline"})
-        self.assertTrue(native({"op": "send", "url": self.base + "/store"}, chrome_store)["queued"])
+        edge_store = "chrome-extension://jodppeimahjgpgcchmcaapiocmjkhhje/"
+        self.assertEqual(len({chrome_store, edge_store, origin}), 3)
+        for caller, path in [(chrome_store, "/store"), (edge_store, "/edge")]:
+            self.assertEqual(native({"op": "ping"}, caller), {"protocol": 1, "running": False})
+            self.assertEqual(native({"op": "review", "link": self.base + "/offline"}, caller),
+                             {"status": "offline"})
+            self.assertTrue(native({"op": "send", "url": self.base + path}, caller)["queued"])
         self.assertEqual(native({"op": "capture", "link": self.base + "/offline"}), {"status": "offline"})
         self.assertFalse(native({"op": "unknown", "url": self.base + "/unknown"})["queued"])
         firefox = json.loads((EXTENSION / "manifest.firefox.json").read_text("utf8"))
@@ -184,6 +186,7 @@ class EngineTest(unittest.TestCase):
         # must never authorize a native message or queue its URL.
         for args in [("chrome-extension://" + "a" * 32 + "/",),
                      (chrome_store[:-2] + "a/",),
+                     (edge_store[:-2] + "a/",),
                      (origin + "extra",), (origin[:-1] + ".invalid/",),
                      (str(root / "other.json"), addon_id),
                      (str(root / "io.github.farnaherry.rivulo.json"), "unrelated@example.org")]:
@@ -212,7 +215,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(replies[1]["result"]["tools"][0]["name"], "propose_download")
         self.assertIn("error", replies[3])
         self.assertCountEqual([p.read_text() for p in (root / "inbox").glob("*.url")],
-                              [self.base + "/" + name for name in ("cli", "browser", "store", "firefox", "mcp")])
+                              [self.base + "/" + name for name in ("cli", "browser", "store", "edge", "firefox", "mcp")])
         self.assertEqual(self.requests, [])
         self.assertFalse((root / "rivulo.db").exists())
 

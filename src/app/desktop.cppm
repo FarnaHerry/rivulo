@@ -248,7 +248,7 @@ constexpr auto host = "io.github.farnaherry.rivulo";
 // without advertising a public install link before approval.
 constexpr std::string_view chromeId = "ekiigopgflgldpmhahaekgaikohpkmop";
 constexpr std::string_view edgeId{"jodppeimahjgpgcchmcaapiocmjkhhje"}, firefoxSlug{"rivulo"};
-constexpr bool storesLive[] = {true, false, true, true};  // Chrome, Edge, Chromium, Firefox
+constexpr bool storesLive[] = {true, true, true, true};  // Chrome, Edge, Chromium, Firefox
 export std::string storePage(Browser browser) {
     if (!storesLive[static_cast<std::size_t>(browser)]) return {};
     if (browser == Browser::firefox && !firefoxSlug.empty())

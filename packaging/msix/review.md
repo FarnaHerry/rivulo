@@ -26,7 +26,7 @@ Both files are named **io.github.farnaherry.rivulo.json**. The samples use a fic
 | Build | Authorized identifier |
 | --- | --- |
 | [Chrome Web Store](https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop) | ekiigopgflgldpmhahaekgaikohpkmop |
-| Edge review ID, no public listing claimed | jodppeimahjgpgcchmcaapiocmjkhhje |
+| [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje) | jodppeimahjgpgcchmcaapiocmjkhhje |
 | Bundled unpacked Chromium extension | dllnolbmaaleimcjeamjhaepbbbbiemd |
 | [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/rivulo/) and bundled Firefox extension | rivulo@farnaherry.github.io |
 

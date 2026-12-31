@@ -8,12 +8,15 @@
 
 - **Firefox 140 及以上**　在 [Firefox 附加组件商店](https://addons.mozilla.org/firefox/addon/rivulo/) 点击「添加到 Firefox」并确认。若之前临时加载过离线版，请先移除临时扩展或重启 Firefox。
 - **Chrome、Chromium**　在 [Chrome 应用商店](https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop) 确认添加。
+- **Edge**　在 [Microsoft Edge 加载项商店](https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje) 确认添加。如果之前加载过离线版，请在 `edge://extensions/` 停用或移除离线版。
 
 已经从商店安装过扩展的用户也可通过「从商店安装」配置本机连接，无需重复安装。刷新已打开的网页，点击扩展图标检查连接。请只启用一个 Rivulo 扩展。自动接管默认关闭。
 
+如果你使用 Rivulo 0.1.17，选择 Edge 后只有「快速安装」。点击一次即可配置本机连接，跳过加载离线版的步骤，直接从上方 Edge 商店链接安装。已装商店版时，打开扩展面板检查连接即可。
+
 ### 离线安装
 
-Edge 用户或希望使用随桌面端提供的离线版的用户，可按以下步骤操作。
+如需使用随桌面端提供的离线版，请按以下步骤操作。
 
 1. 在 Rivulo 侧栏打开「浏览器扩展」，选择浏览器，点击「快速安装」。Rivulo 会为当前用户注册本机连接，复制扩展路径并尝试打开浏览器管理页。
 2. 按下表加载扩展。若剪贴板中的路径已丢失，可回到 Rivulo 再次复制或打开扩展目录。
@@ -72,4 +75,6 @@ Windows 11 MSIX 把宿主 JSON 和离线扩展副本保存在包的 LocalState �
 
 - 商店版由浏览器更新。桌面端「快速安装」使用随包提供的固定版本。若要使用更新的离线版，从[扩展发行页](https://github.com/FarnaHerry/rivulo-extension/releases)选择 browser 或 firefox ZIP，解压后按上表加载并刷新网页。重新执行「快速安装」会恢复随桌面端附带的版本。
 - 移动程序后，选择对应浏览器，商店版再次点击「从商店安装」，离线版再次点击「快速安装」，即可更新本机连接路径。避免同时启用多个 Rivulo 扩展。
+- Edge 显示「连接不可用」时，即使 Chrome 已经连接，也请在桌面端单独选择 Microsoft Edge，点击「从商店安装」，再回到扩展面板点击「检测连接」。若显示「桌面端未运行」，说明扩展已找到宿主，请启动刚才配置的 Rivulo。
+- 手动发送成功但点击下载链接没有弹出确认窗时，检查接管开关和网站排除规则。其他下载管理扩展可能先接管同一链接，暂时关闭它们的接管功能后重试。
 - Linux 上 Chrome 的默认宿主配置目录为 `~/.config/google-chrome/NativeMessagingHosts/`。自定义配置目录、沙盒和系统前台策略可能影响连接或窗口唤起。
