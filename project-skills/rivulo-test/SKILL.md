@@ -57,4 +57,5 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 - 桌面安装包保留固定版本的离线扩展，发行附件不再上传扩展 ZIP。x86 发行文件名用 `x86_64`，保留 dpkg 和 APT 原生架构字段及历史文件名兼容。
 - Linux 打包后用 `python -B tests/linux_repo.py` 对比 DEB、RPM 和 Pages 脚本的公钥及源配置，验证重复安装、冲突、停用和清理。用临时根目录复测旧包升级，隔离 APT 和 DNF 缓存及密钥环。
 - 发布前核对构建提交、附件清单、SHA-256、引擎对应源码与许可。用 [publish_pages.py](../../scripts/publish_pages.py) 的 `verify` 校验发行目录，0.1.6 及更早桌面版仍需核对两份扩展 ZIP。
+- 官网变更运行 `python -B tests/release_assets.py`，核对中英文下载链接一致。部署后匿名访问英文首页和双语支持页，确认问题反馈入口可用。
 - [Pages 工作流](../../.github/workflows/pages.yml) 从最新正式版重建，也可从 main 手动触发。公开下载的 DEB、RPM 与 Release 逐字节一致，DNF 软件源另用签名副本。用隔离缓存和密钥环验证 `InRelease`、`repomd.xml.asc`、RPM 与校验清单签名。私钥不得进入日志或站点。

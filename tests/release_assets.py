@@ -1,5 +1,6 @@
 """Check the desktop-only release layout and backwards-compatible Pages builds."""
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -43,6 +44,22 @@ class ReleaseAssetsTest(unittest.TestCase):
         self.assertIn('href="https://addons.mozilla.org/firefox/addon/rivulo/"', html)
         self.assertNotIn("-extension.zip", html)
         self.assertIn("桌面稳定版 · v0.1.7", html)
+
+    def test_english_downloads_and_support(self):
+        zh = self.bundle("0.1.17")
+        en = (self.site / "en.html").read_text("utf8")
+        self.assertIn('href="en.html"', zh)
+        self.assertIn('href="support.html"', en)
+        self.assertIn("Windows portable", en)
+        self.assertIn("Stable desktop release · v0.1.17", en)
+        self.assertNotRegex(en, r"@[A-Z_]+@|<span>[^<]*[\u4e00-\u9fff]")
+        downloads = r'<a class="file" href="([^"]+)"'
+        self.assertEqual(re.findall(downloads, zh), re.findall(downloads, en))
+        support = (self.site / "support.html").read_text("utf8")
+        self.assertIn('href="https://github.com/FarnaHerry/rivulo/issues"', support)
+        self.assertIn('id="zh"', support)
+        for asset in ["site.css", "copy.js", "privacy.html"]:
+            self.assertTrue((self.site / asset).is_file())
 
     def test_legacy_release(self):
         html = self.bundle("0.1.5", ["browser", "firefox"])

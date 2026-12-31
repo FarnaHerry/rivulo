@@ -2,7 +2,7 @@
 
 Rivulo 是一款开源桌面下载器，内置 aria2-next，支持断点续传、批量管理和浏览器下载接管。可下载 HTTP(S)、SFTP、BT、磁力链接和 ED2K 资源，也支持 HLS 和 DASH 流媒体。
 
-**[下载 Rivulo](https://farnaherry.github.io/rivulo/)** · [发行说明与校验值](https://github.com/FarnaHerry/rivulo/releases/latest) · [浏览器扩展](docs/browser-extension.md) · [扩展仓库](https://github.com/FarnaHerry/rivulo-extension)
+**[下载 Rivulo](https://farnaherry.github.io/rivulo/)** · [English](https://farnaherry.github.io/rivulo/en.html) · [联系与支持](https://farnaherry.github.io/rivulo/support.html#zh) · [发行说明与校验值](https://github.com/FarnaHerry/rivulo/releases/latest) · [浏览器扩展](docs/browser-extension.md) · [扩展仓库](https://github.com/FarnaHerry/rivulo-extension)
 
 ## 安装与更新
 

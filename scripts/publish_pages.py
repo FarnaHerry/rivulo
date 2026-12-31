@@ -177,19 +177,28 @@ def build(site, folder, version, legacy):
 
 
 def render_site(site, public, files, version, key):
-    cards, extensions = [], []
+    english = {"Windows 安装版": "Windows installer", "Windows 便携版": "Windows portable",
+               "Linux 压缩包": "Linux archive", "aria2-next 源码": "aria2-next source code"}
+    cards, extensions = {"index.html": [], "en.html": []}, []
     for label, name in files.items():
         ext = "tar.gz" if name.endswith(".tar.gz") else name.rsplit(".", 1)[1]
         mb = (public / name).stat().st_size / 1048576
         size = f"{mb:.1f} MB" if mb >= 1 else f"{mb*1024:.0f} KB"
-        group = extensions if name.endswith("-extension.zip") else cards
-        group.append(f'<a class="file" href="downloads/v{version}/{name}" download>'
-                     f'<span>{label}</span><small>{ext.upper()} · {size}</small></a>')
-    for name in ["index.html", "privacy.html", "setup-repo.sh", "rivulo.repo"]:
+        card = (f'<a class="file" href="downloads/v{version}/{name}" download>'
+                f'<span>{{}}</span><small>{ext.upper()} · {size}</small></a>')
+        if name.endswith("-extension.zip"):
+            extensions.append(card.format(label))
+        else:
+            cards["index.html"].append(card.format(label))
+            cards["en.html"].append(card.format(english.get(label, label)))
+    for name in ["site.css", "copy.js", "support.html", "privacy.html"]:
+        shutil.copyfile(ROOT / "website" / name, site / name)
+    for name in [*cards, "setup-repo.sh", "rivulo.repo"]:
         text = (ROOT / "website" / name).read_text("utf8")
         text = text.replace("@RPM_CONFIG@", RPM_CONFIG).replace("@APT_CONFIG@", APT_CONFIG)
         for token, value in {"@BASE@": BASE, "@KEY@": key, "@VERSION@": version,
-                             "@CARDS@": "\n".join(cards), "@EXTENSIONS@": "\n".join(extensions)}.items():
+                             "@CARDS@": "\n".join(cards.get(name, [])),
+                             "@EXTENSIONS@": "\n".join(extensions)}.items():
             text = text.replace(token, value)
         (site / name).write_text(text, encoding="utf8", newline="\n")
 

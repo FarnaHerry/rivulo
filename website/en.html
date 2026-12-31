@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Rivulo · Download and install</title>
+<link rel="icon" href="rivulo.png">
+<link rel="stylesheet" href="site.css">
+<link rel="alternate" hreflang="en" href="en.html">
+<link rel="alternate" hreflang="zh-CN" href="./">
+<script defer src="copy.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="rivulo.png" width="44" height="44" alt="">Rivulo</div>
+<nav aria-label="Site navigation"><a href="support.html">Support</a>
+<a href="https://github.com/FarnaHerry/rivulo">GitHub ↗</a>
+<a class="lang" href="./" lang="zh-CN" hreflang="zh-CN">简体中文</a></nav></header>
+<main>
+<section class="hero"><span class="tag">Stable desktop release · v@VERSION@</span>
+<h1>Download Rivulo</h1>
+<p>Rivulo is an open-source desktop download manager powered by aria2-next. Resume interrupted downloads, manage tasks in batches and send links from your browser.</p>
+<nav class="meta"><a href="#extensions">Browser extensions ↓</a><a href="#linux">Linux repositories ↓</a><a href="support.html">Get help ↗</a></nav></section>
+<section id="download" aria-label="Direct downloads">
+<div class="grid">
+@CARDS@
+</div>
+<div class="meta">Windows and Linux builds require x86_64.
+<a href="downloads/v@VERSION@/SHA256SUMS">SHA256SUMS</a>
+<a href="downloads/v@VERSION@/SHA256SUMS.asc">Checksum signature</a>
+<a href="https://github.com/FarnaHerry/rivulo/releases/tag/v@VERSION@">Release notes ↗</a></div>
+<p>On Windows, run the installer or extract the portable ZIP and open <code>rivulo.exe</code>. On macOS, extract the ZIP and move Rivulo.app to Applications.</p>
+<p>The Windows downloads above are unsigned. The macOS app is ad hoc signed and has not been notarized. <a href="https://github.com/FarnaHerry/rivulo/blob/main/docs/code-signing.md">Code signing policy ↗</a></p>
+</section>
+<section id="extensions">
+<h2>Browser extensions</h2>
+<p>Open <strong>Browser extensions</strong> in Rivulo, choose your browser and select <strong>Install from store</strong>. Rivulo sets up the local connection before opening the <a href="https://chromewebstore.google.com/detail/ekiigopgflgldpmhahaekgaikohpkmop">Chrome Web Store</a> for Chrome or Chromium, or <a href="https://addons.mozilla.org/firefox/addon/rivulo/">Firefox Add-ons</a> for Firefox 140 or later.</p>
+<p>Use <strong>Quick install</strong> for the bundled extension, including on Edge. Firefox requires you to reload temporary extensions after restarting. Enable only one copy per browser.</p>
+<p><a href="https://github.com/FarnaHerry/rivulo-extension/releases">Extension releases</a> · <a href="https://github.com/FarnaHerry/rivulo-extension">Source code</a> · <a href="support.html#connection">Connection help</a></p>
+<div class="grid">
+@EXTENSIONS@
+</div>
+</section>
+<section class="linux" id="linux">
+<h2>Install and update on Linux</h2>
+<p>On Debian, Ubuntu and Fedora, DEB and RPM packages newer than 0.1.14 set up the Rivulo repository during installation. Your system package manager can then update Rivulo. When DNF first imports the signing key, check its fingerprint against the one below.</p>
+<p>Alternatively, install curl and GnuPG, then use the following command to verify the key fingerprint, add the repository and install Rivulo.</p>
+<div class="terminal"><code id="command">curl -fsSL @BASE@/setup-repo.sh | sudo bash</code>
+<button id="copy" type="button" data-success="Command copied." data-failure="Select and copy the command manually." hidden>Copy command</button></div>
+<div aria-live="polite" id="status"></div>
+<div class="meta"><a href="rivulo.asc">Signing key</a><code>@KEY@</code><a href="setup-repo.sh">Read the script</a></div>
+<details><summary>Add only the repository, update or remove it</summary>
+<p>To add the repository to an existing installation, download and review the script, then run it with <code>--repo-only</code>.</p>
+<code>curl -fsSLO @BASE@/setup-repo.sh<br>sudo bash setup-repo.sh --repo-only</code>
+<p>Install with <code>sudo apt update &amp;&amp; sudo apt install rivulo</code> or <code>sudo dnf install rivulo</code>. Update with <code>sudo apt upgrade</code> or <code>sudo dnf upgrade</code>.</p>
+<p>Run <code>sudo bash setup-repo.sh --uninstall</code> to remove the repository configuration. Rivulo and the RPM keyring stay on your system.</p>
+</details>
+<p>Linux requires glibc 2.39+, GTK 4.14+, libepoxy and libsoup 3. The downloads above are the original release files. The DNF repository provides a signed RPM.</p>
+</section>
+</main>
+<footer><span>Rivulo · MIT</span><a href="privacy.html#en">Desktop and extension privacy</a><a href="support.html">Contact support</a></footer>
+</body>
+</html>
