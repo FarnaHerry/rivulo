@@ -1861,34 +1861,6 @@ View Desktop(ModelPtr model) {
   Lifecycle([window, tray] {
     if (!tray) window.Show();
   }, tray);
-  // Minimize stays native, including requests from the Windows taskbar.
-  window.OnCloseRequest([window, model, app, scope] {
-    if (model->retired || model->quitting) return false;
-    if (!model->loaded.Get() || !model->prefs->closeToTray || !app.SystemTray().IsAvailable()) {
-      model->quitting = true;
-      app.Quit();
-      return true;
-    }
-    if (!model->prefs->lightweight) {
-#ifdef __linux__
-      // Unmapping GTK cancels pointer input synchronously. Finish dispatching
-      // the title-bar click before hiding the window.
-      scope.Post([window] { if (window.IsOpen()) window.Hide(); });
-#else
-      window.Hide();
-#endif
-      return true;
-    }
-    // Retire this window only. The application owns the tray, queue and restore callback.
-    model->retired = true;
-    scope.Launch([model, app]() -> Task<void> {
-      while (model->retired && !model->quitting) {
-        co_await Delay(std::chrono::milliseconds(600));
-        if (model->retired && !app.SystemTray().IsAvailable()) showDesktop(model, app);
-      }
-    });
-    return false;
-  });
   const bool wide = UseViewportClass() == ViewportClass::Expanded;
   const auto page = model->page.Get();
   const bool adding = model->adding.Get();
@@ -1961,7 +1933,6 @@ View InlineReviewBody(ModelPtr review) {
 [[huxerui::composable]]
 View InlineReview(ModelPtr model) {
   auto window = UseWindow();
-  auto app = UseApplication();
   auto review = model->inlineReview.Get();
   auto resized = UseState(false);
   Lifecycle([model, window, resized] {
@@ -1970,17 +1941,6 @@ View InlineReview(ModelPtr model) {
     resized = true;
     (void)window.SetMinimumSize(Size{440, 342});
     (void)window.SetClientSize({editorWidth, editorHeight});
-  });
-  window.OnCloseRequest([model, app] {
-    if (model->quitting) return false;
-    if (!app.SystemTray().IsAvailable()) {
-      if (auto active = model->inlineReview.Get()) active->leaveForm(true);
-      model->quitting = true;
-      app.Quit();
-      return true;
-    }
-    finishInlineCapture(model, app, true);
-    return true;
   });
   window.OnShortcut(Key::Escape, {}, [model, window] {
     if (!model->capturing.Get()) return false;
@@ -2007,9 +1967,55 @@ View InlineReview(ModelPtr model) {
   }.With(Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+// A cold browser launch reuses the native window for the desktop. Keep a single
+// close handler across both compositions and decide from the current state.
+void UseMainWindowClose(const ModelPtr& model) {
+  auto window = UseWindow();
+  auto app = UseApplication();
+  auto scope = UseApplicationTaskScope();
+  // Minimize stays native, including requests from the Windows taskbar.
+  window.OnCloseRequest([window, model, app, scope] {
+    if (model->retired || model->quitting) return false;
+    if (model->capturing.Get()) {
+      if (app.SystemTray().IsAvailable()) {
+        finishInlineCapture(model, app);
+        return true;
+      }
+      if (auto active = model->inlineReview.Get()) active->leaveForm(true);
+    }
+    if (!model->loaded.Get() || !model->prefs->closeToTray || !app.SystemTray().IsAvailable()) {
+      model->quitting = true;
+      app.Quit();
+      return true;
+    }
+    if (!model->prefs->lightweight) {
+#ifdef __linux__
+      // Unmapping GTK cancels pointer input synchronously. Finish dispatching
+      // the title-bar click before hiding the window.
+      scope.Post([window] { if (window.IsOpen()) window.Hide(); });
+#else
+      window.Hide();
+#endif
+      return true;
+    }
+    // Retire this window only. The application owns the tray, queue and restore callback.
+    model->retired = true;
+    scope.Launch([model, app]() -> Task<void> {
+      while (model->retired && !model->quitting) {
+        co_await Delay(std::chrono::milliseconds(600));
+        if (model->retired && !app.SystemTray().IsAvailable()) showDesktop(model, app);
+      }
+    });
+    return false;
+  });
+}
+
 [[huxerui::composable]]
 View Root(ModelPtr model) {
-  if (!model->standalone) UseTray(model);
+  if (!model->standalone) {
+    UseTray(model);
+    UseMainWindowClose(model);
+  }
   const auto mode = model->appearance.Get();
   bool dark = isDark(mode, UseSystemThemeBrightness());
   auto theme = rivuloTheme(dark);

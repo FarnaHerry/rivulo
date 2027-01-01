@@ -86,9 +86,21 @@ def check(test, lightweight):
     tray.sender = notices.actions = None
     env = dict(os.environ, GDK_BACKEND="x11", RIVULO_STATE_DIR=str(root), NO_PROXY="127.0.0.1")
     env.pop("RIVULO_UI_SMOKE", None)
-    app = subprocess.Popen([engine_smoke.EXE], cwd=engine_smoke.ROOT, env=env)
+    args = [engine_smoke.EXE]
+    if lightweight:
+        # Cold launch reuses the confirmation window for the desktop. Its next
+        # close must follow desktop preferences, even after dismissing a link.
+        offer = root / "inbox" / "cold.manual.url"
+        offer.parent.mkdir(exist_ok=True)
+        offer.write_text(test.base + "/manual")
+        args.append("rivulo://capture")
+    app = subprocess.Popen(args, cwd=engine_smoke.ROOT, env=env)
     try:
         wait_for(lambda: tray.sender and test.requests, "tray or download did not start")
+        if lightweight:
+            close()
+            wait_for(lambda: not offer.exists(), "manual link was not dismissed")
+            (root / "activate-window").mkdir()
         close()
         test.release_body.set()
         wait_for(lambda: notices.actions is not None, "no notification")
