@@ -170,6 +170,7 @@ class EngineTest(unittest.TestCase):
             self.assertTrue(native({"op": "send", "url": self.base + path}, caller)["queued"])
         self.assertEqual(native({"op": "capture", "link": self.base + "/offline"}), {"status": "offline"})
         self.assertFalse(native({"op": "unknown", "url": self.base + "/unknown"})["queued"])
+        self.assertFalse(native({"op": "send", "url": "file:///manual", "launch": True})["queued"])
         firefox = json.loads((EXTENSION / "manifest.firefox.json").read_text("utf8"))
         for variant in [manifest, firefox]:
             self.assertEqual(variant["action"]["default_popup"], "popup.html")
@@ -214,8 +215,12 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(replies[0]["result"]["serverInfo"]["version"], version)
         self.assertEqual(replies[1]["result"]["tools"][0]["name"], "propose_download")
         self.assertIn("error", replies[3])
-        self.assertCountEqual([p.read_text() for p in (root / "inbox").glob("*.url")],
-                              [self.base + "/" + name for name in ("cli", "browser", "store", "edge", "firefox", "mcp")])
+        pending = list((root / "inbox").iterdir())
+        manual = [p for p in pending if p.name.endswith(".manual.url")]
+        self.assertCountEqual([p.read_text() for p in manual],
+                              [self.base + "/" + name for name in ("browser", "store", "edge", "firefox")])
+        self.assertCountEqual([p.read_text() for p in pending if p not in manual],
+                              [self.base + "/cli", self.base + "/mcp"])
         self.assertEqual(self.requests, [])
         self.assertFalse((root / "rivulo.db").exists())
 

@@ -1,6 +1,6 @@
 [package]
 name        = "rivulo"
-version     = "0.1.18"
+version     = "0.1.19"
 standard    = "c++23"
 description = "Rivulo desktop download manager"
 license     = "MIT"

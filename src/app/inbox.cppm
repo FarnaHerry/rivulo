@@ -58,10 +58,14 @@ fs::path enqueue(const fs::path& root, const std::string& url, const char* suffi
     return file;
 }
 
-export fs::path submit(const fs::path& root, const std::string& url, bool capture = false,
+export enum class Source { proposal, manual, capture };
+
+export fs::path submit(const fs::path& root, const std::string& url, Source source = Source::proposal,
                        std::optional<std::string> suggestion = {}, std::uint64_t size = 0) {
     if (!valid(url)) throw std::invalid_argument("Expected an HTTP(S) link");
-    return enqueue(root, url, capture ? ".capture" : ".url", capture ? suggestion : std::nullopt, size);
+    if (source == Source::capture) return enqueue(root, url, ".capture", suggestion, size);
+    // Keep manual sends readable by older desktops, but route them to the browser editor.
+    return enqueue(root, url, source == Source::manual ? ".manual.url" : ".url");
 }
 
 // OS activations stay separate from HTTP-only browser, MCP and command-line submissions.
@@ -117,11 +121,13 @@ export struct Link {
     bool live() const {
         std::error_code ec;
         auto modified = fs::last_write_time(file, ec);
-        return !ec && fs::file_time_type::clock::now() - modified < 6s;
+        return !ec && (!capture() || fs::file_time_type::clock::now() - modified < 6s);
     }
 
     // Claim atomically against the native host's timeout before creating a task.
     bool claim() const {
+        // Manual sends have no waiting host. Keep the file until the task is saved.
+        if (!capture()) return live();
         if (!live()) return false;
         auto taking = fs::path(file).replace_extension(".taking");
         // Recheck ownership after the user spent time in the dialog. The host
@@ -138,19 +144,22 @@ export struct Link {
         return !fs::remove(checking) && fs::exists(taking);
     }
     void finish(bool accepted) const {
+        if (!capture()) return;
         auto taking = fs::path(file).replace_extension(".taking");
         if (accepted) fs::rename(taking, fs::path(file).replace_extension(".accepted"));
         else fs::remove(taking);
     }
 };
 
-export std::optional<Link> next(const fs::path& root, bool capture) {
+export std::optional<Link> next(const fs::path& root, bool browser) {
     const auto dir = root / "inbox";
     if (!fs::exists(dir)) return {};
     std::optional<Link> first;
     for (const auto& e : fs::directory_iterator(dir)) {
         auto ext = e.path().extension();
-        if (capture ? ext != ".capture" : (ext != ".url" && ext != ".open")) continue;
+        if (ext != ".capture" && ext != ".url" && ext != ".open") continue;
+        const bool manual = ext == ".url" && e.path().stem().extension() == ".manual";
+        if (browser != (manual || ext == ".capture")) continue;
         if (!fs::is_regular_file(e.symlink_status())) continue;
         std::error_code ec;
         if (e.file_size(ec) > maxUrl + 262 || ec) continue;
@@ -201,7 +210,7 @@ Json captureDownload(const fs::path& root, const Json& request) {
     DesktopInstance::allowActivation(root);
     std::optional<std::string> name;
     if (request.value("verify", false)) name = request.value("name", std::string{});
-    auto offer = submit(root, request.at("link").get<std::string>(), true, name, request.value("size", std::uint64_t{}));
+    auto offer = submit(root, request.at("link").get<std::string>(), Source::capture, name, request.value("size", std::uint64_t{}));
     auto checking = fs::path(offer).replace_extension(".checking");
     auto taking = fs::path(offer).replace_extension(".taking");
     auto accepted = fs::path(offer).replace_extension(".accepted");
@@ -246,7 +255,7 @@ Json browserRequest(const fs::path& root, const fs::path& program, const Json& r
     const bool capture = op == "capture" || op == "review";
     if ((capture || op == "send") && request.value("launch", false) &&
         valid(request.at(capture ? "link" : "url").get<std::string>()) &&
-        !DesktopInstance::running(root) && desktop::launch(program, capture)) {
+        !DesktopInstance::running(root) && desktop::launchReview(program)) {
         auto deadline = std::chrono::steady_clock::now() + 8s;
         while (!DesktopInstance::running(root) && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(80ms);
@@ -254,12 +263,8 @@ Json browserRequest(const fs::path& root, const fs::path& program, const Json& r
     // Use a distinct field so a v0.1.1 host cannot queue an unconfirmed capture.
     if (capture) return captureDownload(root, request);
     if (op != "send") throw std::invalid_argument("Unknown operation");
-    submit(root, request.at("url").get<std::string>());
-    std::error_code ec;
-    if (DesktopInstance::running(root)) {
-        DesktopInstance::allowActivation(root);
-        fs::create_directory(root / "activate-window", ec);
-    }
+    if (DesktopInstance::running(root)) DesktopInstance::allowActivation(root);
+    submit(root, request.at("url").get<std::string>(), Source::manual);
     return {{"queued", true}};
 }
 

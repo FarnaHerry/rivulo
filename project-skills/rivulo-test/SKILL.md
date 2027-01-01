@@ -41,7 +41,7 @@ description: 构建与验证 Rivulo，检查依赖、平台回归、扩展打包
 
 ## 浏览器扩展
 
-- `mcpp test browser_store` 检查 Chrome、Edge、Chromium 和 Firefox 的商店链接。分别用 `RIVULO_UI_SMOKE=edge` 和 `RIVULO_UI_SMOKE=firefox` 检查扩展页挂载。用 `test_inbox` 验证商店扩展来源、本机消息与近似 ID 拒绝行为。
+- `mcpp test browser_store` 检查 Chrome、Edge、Chromium 和 Firefox 的商店链接。分别用 `RIVULO_UI_SMOKE=edge` 和 `RIVULO_UI_SMOKE=firefox` 检查扩展页挂载。用 `test_inbox` 验证商店扩展来源、本机消息与近似 ID 拒绝行为。用 `mcpp test browser_review` 检查手动发送的独立弹窗队列、连续取消、接管过期和 CLI 请求隔离。
 - 先运行 `git submodule update --init vendor/rivulo-extension`。Linux CI 使用子模块的 `tests/browser_smoke.cjs`、隔离的 Chrome for Testing 和本次编译的原生宿主，验证嗅探、接管、取消和退回。
 - 扩展单测、商店包和独立发布在[扩展仓库](https://github.com/FarnaHerry/rivulo-extension)执行。运行 `python -B tests/release_assets.py` 检查新版桌面附件和旧版下载页的兼容性。
 

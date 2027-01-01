@@ -22,7 +22,7 @@ Windows 版本尚无 Authenticode 签名，macOS 版本未公证。详见 [Code 
 
 1. 点击右上角「＋」，粘贴链接或选择本地种子文件。
 2. 确认文件名和保存位置，点击「开始下载」。任务卡片左侧用图标区分文件类型，悬停可查看类别。状态标签显示实时速度和连接数。缩窄窗口时侧栏收起为图标，任务卡片保持等高。可按文件名搜索，按名称、大小或添加时间排序。在列表底部选择每页条数，或修改当前页码后按回车跳转。
-3. 想从浏览器发起下载，打开侧栏「浏览器扩展」，Chrome、[Edge](https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje)、Chromium 和 [Firefox 140 及以上](https://addons.mozilla.org/firefox/addon/rivulo/) 可选「从商店安装」，也可用「快速安装」加载离线扩展。自动接管默认关闭，仅接管[符合条件的 HTTP(S) 链接](docs/browser-extension.md#自动接管)。
+3. 想从浏览器发起下载，打开侧栏「浏览器扩展」，Chrome、[Edge](https://microsoftedge.microsoft.com/addons/detail/jodppeimahjgpgcchmcaapiocmjkhhje)、Chromium 和 [Firefox 140 及以上](https://addons.mozilla.org/firefox/addon/rivulo/) 可选「从商店安装」，也可用「快速安装」加载离线扩展。手动发送链接和自动接管都会直接弹出独立确认窗，点击「开始下载」后才创建任务。自动接管默认关闭，仅接管[符合条件的 HTTP(S) 链接](docs/browser-extension.md#自动接管)。
 
 Windows 用户卸载前可在「浏览器扩展」点击「断开所有浏览器」，[移除本机连接及空的宿主键](docs/browser-extension.md#断开-windows-本机连接)。单独构建的 [Store MSIX](docs/development.md#打包与发布) 需要 Windows 11，由商店管理更新。正常卸载会删除包内宿主 JSON，可能留下失效注册项。重新安装并启动桌面端，或用新版便携版 [`disconnect-msix`](docs/cli.md#清理-windows-msix-浏览器连接) 可清理这些注册项。
 
@@ -32,7 +32,7 @@ Windows 用户卸载前可在「浏览器扩展」点击「断开所有浏览器
 
 ## 更多文档
 
-[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建（HuxerUI v0.9.7）](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
+[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建（HuxerUI e613ca4）](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
 
 ## 许可证
 

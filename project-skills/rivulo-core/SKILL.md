@@ -25,8 +25,8 @@ description: 修改下载队列、aria2-next、任务与配置存储、单例、
 
 ## 外部请求与浏览器接管
 
-- [命令行入口](../../src/main.cpp) 中 `queue` 通过 JSON Lines 直接操作队列。`rivulo add`、MCP 的 `propose_download` 和扩展手动发送则走[收件箱](../../src/app/inbox.cppm)的 `.url` 待确认记录。系统关联走 `.open`，仅接受本地种子、磁力链接和 ED2K 文件链接。
-- 原生消息入口核对扩展来源。Chromium 用 `allowed_origins`，Firefox 用 `allowed_extensions`。`ping` 只报告协议和运行状态，只有带 `launch` 的有效下载请求可启动桌面端。`.url` 与临时接管 `.capture` 仅接受 HTTP(S)，分开排队。
+- [命令行入口](../../src/main.cpp) 中 `queue` 通过 JSON Lines 直接操作队列。`rivulo add` 和 MCP 的 `propose_download` 走[收件箱](../../src/app/inbox.cppm)的 `.url` 待确认记录。系统关联走 `.open`，仅接受本地种子、磁力链接和 ED2K 文件链接。
+- 原生消息入口核对扩展来源。Chromium 用 `allowed_origins`，Firefox 用 `allowed_extensions`。`ping` 只报告协议和运行状态，只有带 `launch` 的有效下载请求可启动桌面端。`.url` 与临时接管 `.capture` 仅接受 HTTP(S)。扩展手动发送使用 `.manual.url`，与接管共用独立弹窗队列。手动请求立即回复 `queued`，无宿主心跳、超时或退回握手，确认写入任务或取消后移除。
 - Windows 11 MSIX 只允许[清单](../../packaging/msix/AppxManifest.xml)中的四个 HKCU 宿主键排除虚拟化，宿主 JSON 写入包的 LocalState。桌面启动时清理失效的本包映射，保留空叶键至正常退出以支持同进程重连。显式断开时核对默认值和已有 JSON 的宿主、类型和程序路径，保留其他值和子键。直接卸载后可用新版便携版 `disconnect-msix`，兼容旧测试包的外部 JSON。
 - 扩展各入口共用 [download-url.js](../../vendor/rivulo-extension/extension/download-url.js)，与收件箱的 16 KiB 上限保持一致。在阻止点击、消耗跳过标记或暂停下载前检查可见的原始及最终地址，不额外探测网络。
 - 接管只接收链接、建议文件名和已知大小，目录由桌面端决定。避让已有文件、`.aria2` 和在用路径。确认时匹配请求文件与原链接，过期请求不得入队。

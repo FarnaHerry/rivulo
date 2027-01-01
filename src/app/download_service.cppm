@@ -38,6 +38,7 @@ export struct Change {
     std::string proposed;
     bool fromSystem = false;
     fs::path capture;
+    bool canReturnToBrowser = false;
     fs::path suggestedName;
     std::uint64_t browserSize = 0;
     std::optional<Preferences> preferences;
@@ -94,7 +95,6 @@ export class DownloadService {
     }
 
     fs::path suggestedName(const inbox::Link& link) const {
-        if (!link.capture()) return {};
         auto name = link.suggestion.value_or("");
         if (name.empty()) {
             auto path = link.url.substr(0, link.url.find_first_of("?#"));
@@ -115,7 +115,7 @@ export class DownloadService {
         auto& current = capture.empty() ? proposal_ : browser_;
         if (!current || current->url != url || (!capture.empty() && current->file != capture)) return;
         // Only the explicit browser button may release this specific request.
-        if (useBrowser && !capture.empty())
+        if (useBrowser && current->capture())
             fs::rename(current->file, fs::path(capture).replace_extension(".browser"));
         else fs::remove(current->file);
         current.reset();
@@ -394,6 +394,7 @@ export class DownloadService {
                 try {
                     if (!browser_ && (browser_ = inbox::next(root_, true)))
                         sink_({.proposed = browser_->url, .capture = browser_->file,
+                               .canReturnToBrowser = browser_->capture(),
                                .suggestedName = suggestedName(*browser_), .browserSize = browser_->size});
                     if (!proposal_ && (proposal_ = inbox::next(root_, false)))
                         sink_({.proposed = proposal_->url, .fromSystem = proposal_->file.extension() == ".open"});
@@ -528,7 +529,7 @@ public:
                 Download row{0, url, dest};
                 row.options = options;
                 row.id = store_->insert(row);
-                if (capture.empty() && retry && retry->url == reviewed) {
+                if (retry && !retry->capture() && retry->url == reviewed) {
                     std::error_code ec;
                     fs::remove(retry->file, ec);
                     if (ec) sink_({.error = "Could not dismiss inbox entry"});

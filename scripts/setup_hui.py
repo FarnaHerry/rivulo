@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 
-REV = "033d1d6f97d34412e83842c54db35da48325885f"  # v0.9.7
+REV = "e613ca4bf7cd0f3174dbf8c8b1e97c5ca1d3274d"  # upstream main after v0.9.7
 UPDATER = "1dcde48b0ebc629d43b4564bcaeed5556cfb6776"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".deps" / "HuxerUI"

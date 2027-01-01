@@ -68,6 +68,7 @@ struct Model {
   fs::path capture, suggestedName;
   std::uint64_t browserSize = 0;
   bool standalone = false;
+  bool canReturnToBrowser = false;
   huxerui::State<bool> capturing{false};
   huxerui::State<std::shared_ptr<Model>> inlineReview{std::shared_ptr<Model>{}};
   fs::path activeOffer;
@@ -226,7 +227,7 @@ ScrollBar UseScrollRail() {
 
 std::string displaySource(const std::string& url);
 
-constexpr float editorWidth = 590, editorHeight = 374, expandedHeight = 600, editorTitleHeight = 48;
+constexpr float editorWidth = 590, editorHeight = 420, expandedHeight = 600, editorTitleHeight = 48;
 
 View rule(const ColorScheme& c);
 
@@ -369,7 +370,7 @@ View NewTask(ModelPtr model) {
           .With(secondaryAction(c), feedback(c.primary)).OnClick([model] {
             if (model->window && !model->capture.empty()) model->window->Close();
           })) : View{},
-        Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
+        captured && !model->canReturnToBrowser ? View{} : View(Button(UseString(model->reviewing.empty() || model->systemRequest() ? msg::cancel :
               model->capture.empty() ? msg::ignore : msg::browserResume))
             .With(secondaryAction(c), feedback(c.primary)).OnClick([model, captured] {
             if (captured && model->window) {
@@ -378,7 +379,7 @@ View NewTask(ModelPtr model) {
               model->window->Close();
             }
             else model->leaveForm(true);
-          }),
+          })),
         Button(UseString(msg::start)).OnClick([=] {
           if (captured && model->capture.empty()) return;
           auto link = captured ? model->reviewing : url->text;
@@ -2052,6 +2053,7 @@ ModelPtr makeReviewModel(const ModelPtr& target, const Change& change) {
   review->appearance = target->appearance;
   review->language = target->language;
   review->capture = change.capture;
+  review->canReturnToBrowser = change.canReturnToBrowser;
   review->suggestedName = change.suggestedName;
   review->browserSize = change.browserSize;
   review->begin(change.proposed);

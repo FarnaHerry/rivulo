@@ -401,11 +401,11 @@ bool start(std::vector<std::string> args, bool wait = false, [[maybe_unused]] bo
 
 // Native messaging owns stdin/stdout and the browser can terminate its host
 // process group after a reply. The desktop must outlive that connection.
-export bool launch(const fs::path& program, bool capture) {
+export bool launchReview(const fs::path& program) {
 #ifdef _WIN32
     STARTUPINFOW si{sizeof(STARTUPINFOW)};
     PROCESS_INFORMATION pi{};
-    auto command = L"\"" + program.wstring() + (capture ? L"\" rivulo://capture" : L"\" --browser-open");
+    auto command = L"\"" + program.wstring() + L"\" rivulo://capture";
     if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
                         CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi))
         return false;
@@ -423,9 +423,9 @@ export bool launch(const fs::path& program, bool capture) {
     }
     auto file = program.string();
 #ifdef __APPLE__
-    std::string mode = capture ? "--browser-capture" : "--browser-open";
+    std::string mode = "--browser-capture";
 #else
-    std::string mode = capture ? "rivulo://capture" : "--browser-open";
+    std::string mode = "rivulo://capture";
 #endif
     char* args[]{file.data(), mode.data(), nullptr};
 #ifdef __APPLE__
