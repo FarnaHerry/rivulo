@@ -15,6 +15,8 @@ import time
 import tomllib
 import zipfile
 
+from release_names import architecture, bundle_name, check_distribution, filename
+
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "mcpp.toml").read_text())["package"]["version"]
 DIST = ROOT / "target/dist"
@@ -25,9 +27,22 @@ SUFFIX = ".exe" if WINDOWS else ""
 ENGINE = "aria2-next" + SUFFIX
 PROGRAM = "rivulo" + SUFFIX
 APP_ID = "io.github.farnaherry.rivulo"
-ARCH = {"AMD64": "x86_64", "arm64": "arm64", "x86_64": "x86_64"}[platform.machine()]
+ARCH = architecture(platform.machine())
 SYSTEM = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
-NAME = f"Rivulo-{VERSION}-{SYSTEM}-{ARCH}"
+
+
+def artifact(kind):
+    return filename(VERSION, kind, ARCH)
+
+
+def report_distribution():
+    # A local dist directory may also contain earlier releases. CI uploads everything.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        check_distribution(DIST, VERSION, SYSTEM, ARCH)
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf8") as output:
+            print(f"RIVULO_BUNDLE={bundle_name(VERSION, SYSTEM, ARCH)}", file=output)
+    for path in sorted(DIST.glob(f"Rivulo-{VERSION}-*")):
+        print(digest(path), path.name)
 
 
 def run(*args, **kwargs):
@@ -123,7 +138,7 @@ def verify(binary, gui=False):
 
 
 SETUP_BUILD = ROOT / "target/windows-setup"
-SETUP_NAME = NAME + "-Setup.exe"
+SETUP_NAME = artifact("setup")
 
 
 def windows_prepare(tmp):
@@ -143,7 +158,7 @@ def windows_prepare(tmp):
 
 def windows_msi(tmp, plan):
     folder = tmp / "Rivulo"
-    archive = DIST / (NAME + ".zip")
+    archive = DIST / artifact("portable")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for file in folder.rglob("*"):
             if file.is_file():
@@ -229,7 +244,7 @@ def macos(tmp):
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(plist))
     run("codesign", "--force", "--sign", "-", app)
     run("codesign", "--verify", "--strict", "--verbose", app)
-    archive = DIST / (NAME + ".zip")
+    archive = DIST / artifact("macos")
     run("ditto", "-c", "-k", "--keepParent", app, archive)
     run("ditto", "-x", "-k", archive, tmp / "zip")
     verify(tmp / "zip/Rivulo.app/Contents/MacOS", True)
@@ -280,9 +295,9 @@ def linux(tmp):
     verify(binary, True)
     if os.environ.get("GDK_BACKEND") == "x11" and shutil.which("xprop"):
         verify_linux_window(exe, tmp)
-    with tarfile.open(DIST / (NAME + ".tar.gz"), "w:gz") as archive:
+    with tarfile.open(DIST / artifact("tar"), "w:gz") as archive:
         archive.add(binary, arcname="Rivulo")
-    with tarfile.open(DIST / (NAME + ".tar.gz")) as archive:
+    with tarfile.open(DIST / artifact("tar")) as archive:
         archive.extractall(tmp / "tar", filter="data")
     verify(tmp / "tar/Rivulo")
     desktop = ROOT / "packaging/rivulo.desktop"
@@ -302,15 +317,16 @@ def native_packages(tmp, tree):
     (tmp / "rivulo.spec").write_text(spec.replace("@VERSION@", VERSION).replace("@TREE@", str(tree))
                                    .replace("@POST@", post).replace("@POSTUN@", postun))
     run("rpmbuild", "--define", f"_topdir {tmp / 'rpm'}", "-bb", tmp / "rivulo.spec")
-    rpm, = (tmp / "rpm/RPMS").rglob("*.rpm")
-    copy(rpm, DIST / rpm.name)
+    built_rpm, = (tmp / "rpm/RPMS").rglob("*.rpm")
+    rpm = DIST / artifact("rpm")
+    copy(built_rpm, rpm)
     run("rpm", "-qpR", rpm)
     extract = tmp / "rpm-files"
     extract.mkdir()
     run("bash", "-euo", "pipefail", "-c", 'rpm2cpio "$1" | cpio -idm', "extract", rpm, cwd=extract)
     verify(extract / "opt/rivulo")
 
-    deb = DIST / f"rivulo_{VERSION}_x86_64.deb"
+    deb = DIST / artifact("deb")
     (tree / "DEBIAN").mkdir()
     (tree / "DEBIAN/control").write_text(
         (ROOT / "packaging/control").read_text().replace("@VERSION@", VERSION))
@@ -341,7 +357,7 @@ def appimage(tmp, binary, desktop, icon):
     if digest(runtime) != "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46":
         raise ValueError("Check AppImage runtime digest before updating")
     tool.chmod(0o755)
-    image = DIST / (NAME + ".AppImage")
+    image = DIST / artifact("appimage")
     run(tool, "--appimage-extract-and-run", "--runtime-file", runtime, app, image, cwd=tmp,
         env=dict(os.environ, ARCH="x86_64"))
     run(image, "--appimage-extract", cwd=tmp, stdout=subprocess.DEVNULL)
@@ -358,5 +374,4 @@ if __name__ == "__main__":
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rivulo-") as work:
         (windows if WINDOWS else macos if MAC else linux)(Path(work).resolve())
-    for artifact in DIST.iterdir():
-        print(digest(artifact), artifact.name)
+    report_distribution()

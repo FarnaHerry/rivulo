@@ -17,8 +17,8 @@ class RepositoryTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         stage = Path(tmp.name)
-        deb = package.DIST / f"rivulo_{package.VERSION}_x86_64.deb"
-        rpm = package.DIST / f"rivulo-{package.VERSION}-1.x86_64.rpm"
+        deb = package.DIST / package.artifact("deb")
+        rpm = package.DIST / package.artifact("rpm")
         subprocess.run(["dpkg-deb", "--raw-extract", deb, stage / "deb"], check=True)
         subprocess.run(["bash", "-eo", "pipefail", "-c",
                         'rpm2cpio "$1" | cpio -idm "./usr/share/rivulo/*"', "extract", rpm],

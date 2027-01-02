@@ -39,6 +39,10 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(properties["INSTALLFOLDER"], "[InstallFolder]")
 
     def test_signing_scope(self):
+        stem = f"Rivulo-{package.VERSION}-windows-x86_64"
+        self.assertEqual(sign_windows.FILES["setup"], {"rivulo-Setup.exe": stem + ".exe"})
+        for suffix in (".exe", ".zip"):
+            self.assertTrue((package.DIST / (stem + suffix)).is_file())
         profiles = ROOT / "packaging/windows/signpath"
         ns = "{http://signpath.io/artifact-configuration/v1}"
         for stage, files in sign_windows.FILES.items():

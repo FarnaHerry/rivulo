@@ -13,6 +13,7 @@ import zipfile
 from email.utils import formatdate
 
 from linux_repo import APT_CONFIG, BASE, KEY, RPM_CONFIG
+from release_names import STANDARD_NAMES_FROM, desktop_assets, local_version, version_tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "FarnaHerry/rivulo"
@@ -30,20 +31,6 @@ def digest(path):
 def fingerprint(key):
     data = run("gpg", "--batch", "--with-colons", "--show-keys", key)
     return next(line.split(":")[9] for line in data.splitlines() if line.startswith("fpr:"))
-
-
-def desktop_assets(version):
-    prefix = f"Rivulo-{version}-"
-    deb_arch = "amd64" if version in ("0.1.0", "0.1.1") else "x86_64"
-    return {
-        "Windows 安装版": prefix + "windows-x86_64-Setup.exe",
-        "Windows 便携版": prefix + "windows-x86_64.zip",
-        "macOS · Apple Silicon": prefix + "macos-arm64.zip",
-        "Ubuntu / Debian": f"rivulo_{version}_{deb_arch}.deb",
-        "Fedora / RPM": f"rivulo-{version}-1.x86_64.rpm",
-        "Linux AppImage": prefix + "linux-x86_64.AppImage",
-        "Linux 压缩包": prefix + "linux-x86_64.tar.gz",
-    }
 
 
 def extension_assets(folder, checks):
@@ -88,7 +75,7 @@ def verify(folder, version):
     checks = {}
     for line in (folder / "SHA256SUMS").read_text().splitlines():
         sha, name = line.split()
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", name) or digest(folder / name) != sha:
+        if name in checks or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", name) or digest(folder / name) != sha:
             raise ValueError(f"Invalid release checksum for {name}")
         checks[name] = sha
     required = {name for label, name in packages.items() if label != "macOS · Apple Silicon"}
@@ -96,12 +83,15 @@ def verify(folder, version):
         raise ValueError("Incomplete release")
     packages = {label: name for label, name in packages.items() if name in checks}
     # Through v0.1.6 both extension ZIPs accompanied each desktop release.
-    if tuple(map(int, version.split("."))) <= (0, 1, 6):
+    v = version_tuple(version)
+    if v <= (0, 1, 6):
         packages.update(extension_assets(folder, checks))
     elif any(name.endswith("-extension.zip") for name in checks):
         raise ValueError("Publish extension ZIPs from rivulo-extension")
     source, = [n for n in checks if re.fullmatch(r"aria2-next-[\d.]+-source\.tar\.gz", n)]
     packages["aria2-next 源码"] = source
+    if v >= STANDARD_NAMES_FROM and set(packages.values()) != checks.keys():
+        raise ValueError("Unexpected release assets: " + ", ".join(sorted(checks.keys() - set(packages.values()))))
     return packages
 
 
@@ -212,8 +202,7 @@ if __name__ == "__main__":
         source = args.local or Path(tmp) / "latest"
         old = Path(tmp) / "legacy"
         if args.local:
-            package, = source.glob("rivulo_*.deb")
-            version = package.name.split("_")[1]
+            version = local_version(source)
         else:
             version = download("latest", source)
             for tag in ["v0.1.0", "v0.1.1"]:

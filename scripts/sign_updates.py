@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from publish_pages import BASE, ROOT, desktop_assets, digest
+from publish_pages import BASE, ROOT, digest
+from release_names import desktop_assets
 
 
 FORMATS = [

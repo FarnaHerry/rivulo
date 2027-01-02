@@ -60,8 +60,7 @@ def advance(step):
         request("setup")
     elif step == "setup":
         package.windows_finish(WORK)
-        for artifact in package.DIST.iterdir():
-            print(package.digest(artifact), artifact.name)
+        package.report_distribution()
 
 
 if __name__ == "__main__":

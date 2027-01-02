@@ -2,7 +2,7 @@
 from pathlib import Path
 import subprocess
 
-REV = "e613ca4bf7cd0f3174dbf8c8b1e97c5ca1d3274d"  # upstream main after v0.9.7
+REV = "db19c1703c98196d5fcdba41f542a964e6dc285d"  # HuxerUI v0.10.0
 UPDATER = "1dcde48b0ebc629d43b4564bcaeed5556cfb6776"
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".deps" / "HuxerUI"
@@ -116,7 +116,29 @@ def main():
         GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
     window_class.hIconSm = static_cast<HICON>(LoadImageW(window_class.hInstance, icon, IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));"""
-        adapter.write_text(text.replace(anchor, anchor + icons), encoding="utf8", newline="\n")
+        text = text.replace(anchor, anchor + icons)
+    # HuxerUI posts Show/Activate before WM_PAINT. Only the Win32 renderer
+    # knows when the first frame has actually reached the swap chain.
+    frame = adapter.with_name("rivulo_first_frame.h")
+    source = (ROOT / "packaging/windows/first_frame.h").read_text("utf8")
+    if not frame.exists() or frame.read_text("utf8") != source:
+        frame.write_text(source, encoding="utf8", newline="\n")
+    hooks = [
+        ("#include <dwmapi.h>", '#include "rivulo_first_frame.h"'),
+        ("  bool custom_chrome_ = false;", "  rivulo::FirstFrame first_frame_;"),
+        ("      HUXERUI_DISCARD(DwmSetWindowAttribute(window_, dwm_corner_preference, &round_corners, sizeof(round_corners)));",
+         "      first_frame_.prepare(window_);"),
+        ("      if (render_result == Win32RenderResult::Presented) capture_revision_ = committed_frame_->revision;",
+         "      if (render_result == Win32RenderResult::Presented) first_frame_.reveal(window);"),
+        ("    case WM_TIMER:", "      if (first_frame_.onTimer(window, w_param)) return 0;"),
+    ]
+    for anchor, hook in hooks:
+        if text.count(anchor) != 1:
+            raise RuntimeError(f"HuxerUI first frame hook changed: {anchor}")
+        if hook not in text:
+            text = text.replace(anchor, anchor + "\n" + hook)
+    if text != adapter.read_text("utf8"):
+        adapter.write_text(text, encoding="utf8", newline="\n")
     # Preserve the notification ID while giving the user-facing shortcut a
     # readable name. Use the same path for registration and unregistration.
     windows = DEST / "platform/windows"

@@ -1434,13 +1434,73 @@ View EngineMonitor(ModelPtr model) {
   }.With(Grow(), Spacing(16), CrossAlign(CrossAxisAlignment::Stretch));
 }
 
+// The flexible gap and optional review button make the row positions dynamic.
+// Paint one shared highlight behind the buttons without moving their hit areas.
+struct SidebarSelection {
+  struct Selected { using Value = bool; };
+  struct Extension;
+  DesktopPage page;
+  int filter;
+  bool loaded;
+  Color fill;
+  TweenSpec motion;
+  bool operator==(const SidebarSelection&) const = default;
+};
+
+struct SidebarSelection::Extension final : NodeExtension {
+  SidebarSelection selection;
+  Rect target{};
+  MotionController y;
+  bool slide = false;
+
+  Extension(ViewNode&, const SidebarSelection& initial) : selection(initial) {}
+
+  void Update(ViewNode&, const SidebarSelection& next) {
+    // Restoring the saved home page should not animate from the default page.
+    slide = selection.loaded && (selection.page != next.page || selection.filter != next.filter);
+    selection = next;
+    InvalidatePaint(PaintInvalidation::Content);
+  }
+
+  FrameResult OnFrame(ViewNode&, const FrameInfo& frame) override {
+    if (frame.reduced_motion) slide = false;
+    const auto step = y.Advance(frame);
+    if (step.changed) InvalidatePaint(PaintInvalidation::Content);
+    // The new destination is measured after OnFrame.
+    return {.needs_frame = slide || step.needs_frame, .wake_after = step.wake_after};
+  }
+
+  PaintInvalidation PrepareGeometry(ViewNode& node, TextMeasurer&) override {
+    const bool animate = std::exchange(slide, false);
+    for (const auto& row : node.Children()) {
+      if (!row.LayoutValueOr<Selected>(false)) continue;
+      const auto offset = row.LayoutOffset();
+      const auto size = row.LayoutSize();
+      const Rect bounds{offset.x, offset.y, size.width, size.height};
+      if (bounds == target) return PaintInvalidation::None;
+      if (animate && target.height > 0) y.AnimateTo(bounds.y, selection.motion);
+      else y.Set(bounds.y);
+      target = bounds;
+      return PaintInvalidation::Content;
+    }
+    return PaintInvalidation::None;
+  }
+
+  void PaintBehindContent(const ViewNode&, PaintContext& context) const override {
+    if (target.height <= 0) return;
+    context.DrawRect({target.x, y.Value(), target.width, target.height}, selection.fill, CornerRadii{10});
+  }
+};
+
 View navItem(bool compact, Glyph glyph, std::string label, bool selected, int count, const ColorScheme& c,
              std::function<void()> click) {
   auto fg = selected ? c.primary : c.on_surface_variant;
   if (compact) {
     auto hint = count > 0 ? std::format("{} ({})", label, count) : label;
     return IconButton(symbol(glyph), hint)
-        .With(Frame{.height = 41}, Tooltip(hint), CornerRadius(10), Background(selected ? c.primary_container : Color::Transparent()))
+        .With(Frame{.height = 41}, Tooltip(hint), CornerRadius(10), Background(Color::Transparent()), Foreground(fg),
+              Semantics{.role = SemanticRole::Button, .label = hint, .selected = selected})
+        .LayoutValue<SidebarSelection::Selected>(selected)
         .OnClick(std::move(click));
   }
   return Row {
@@ -1448,16 +1508,18 @@ View navItem(bool compact, Glyph glyph, std::string label, bool selected, int co
     Head(label, 14, selected ? c.primary : c.on_surface),
     Spacer(),
     count <= 0 ? View{} : View(Text(std::to_string(count)).With(FontSize(13), Foreground(fg))),
-  }.With(Frame{.height = 41}, Padding(EdgeInsets::Symmetric(12, 0)), Spacing(11), CornerRadius(9),
-         Background(selected ? c.primary_container : Color::Transparent()), CrossAlign(CrossAxisAlignment::Center),
-         Focusable(true), feedback(c.primary), Semantics{.role = SemanticRole::Button, .label = label})
+  }.With(Frame{.height = 41}, Padding(EdgeInsets::Symmetric(12, 0)), Spacing(11), CornerRadius(10),
+         CrossAlign(CrossAxisAlignment::Center), Focusable(true), feedback(c.primary),
+         Semantics{.role = SemanticRole::Button, .label = label, .selected = selected})
+   .LayoutValue<SidebarSelection::Selected>(selected)
    .OnClick(std::move(click));
 }
 
 [[huxerui::composable]]
 View Sidebar(ModelPtr model, bool wide) {
   const bool compact = !wide;
-  const auto& c = UseTheme().colors;
+  const auto& theme = UseTheme();
+  const auto& c = theme.colors;
   auto titles = UseGroups();
   const auto& totals = model->tasks.counts.Get();
   const std::array counts{totals.total(), totals.active(), totals[Status::complete]};
@@ -1493,7 +1555,9 @@ View Sidebar(ModelPtr model, bool wide) {
       if (model->loaded.Get()) model->page = DesktopPage::settings;
     }),
   }.With(Frame{.width = wide ? 210.0F : 72.0F}, Padding(EdgeInsets::Symmetric(wide ? 16 : 12, 16)), Spacing(5),
-         Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch));
+         Background(c.surface), CrossAlign(CrossAxisAlignment::Stretch),
+         SidebarSelection{page, filter, model->loaded.Get(), c.primary_container,
+                          TweenSpec{theme.motion.normal, theme.motion.enter}});
 }
 
 [[huxerui::composable]]

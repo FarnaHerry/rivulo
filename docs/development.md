@@ -20,7 +20,7 @@ mcpp build
 mcpp run
 ```
 
-- [setup_hui.py](../scripts/setup_hui.py) 将 [HuxerUI e613ca4](https://github.com/HuxerUI/HuxerUI/tree/e613ca4bf7cd0f3174dbf8c8b1e97c5ca1d3274d)（v0.9.7 之后的提交） 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
+- [setup_hui.py](../scripts/setup_hui.py) 将 [HuxerUI 0.10.0](https://github.com/HuxerUI/HuxerUI/tree/db19c1703c98196d5fcdba41f542a964e6dc285d) 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
 - Linux 通知使用 GTK 已链接的 GIO。默认构建从与 HuxerUI 相同版本的 `xim:glib` 读取头文件。使用 `--sysroot path:/` 时由系统 `pkg-config` 查找 GLib 开发包。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
@@ -51,6 +51,24 @@ python -B tests/release_assets.py
 Linux 通知回归需要 dbus-python、PyGObject 和 xdotool。在独立 D-Bus 会话和虚拟显示器中运行 `dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" python3 tests/linux_notifications.py <程序路径>`。用例模拟桌面通知服务和托盘宿主，用本地下载验证点击通知后仍可关闭、再次唤回和退出。
 
 Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定扩展版本的接管流程。需要手动调试 Chromium 扩展时，先在浏览器中加载 `vendor/rivulo-extension/extension/`，再使用 `python scripts/register_host.py <程序路径> <扩展ID> --browser chrome` 为当前用户注册宿主。浏览器参数也可用 `edge` 或 `chromium`。仅注册已核实的扩展 ID。
+
+## 发行文件命名
+
+从 0.1.20 起，GitHub Release 标题用 `Rivulo 0.1.20`，Git 标签用 `v0.1.20`。桌面附件统一为 `Rivulo-<版本>-<系统>-<架构>.<扩展名>`。文件名中的版本取自 `mcpp.toml`，不带 `v`。系统名小写，架构只用 `x86_64` 或 `arm64`。文件格式足以区分用途时不加额外后缀。
+
+| 用途 | 0.1.20 文件名 |
+| --- | --- |
+| Windows 安装版 | `Rivulo-0.1.20-windows-x86_64.exe` |
+| Windows 便携版 | `Rivulo-0.1.20-windows-x86_64.zip` |
+| macOS Apple Silicon | `Rivulo-0.1.20-macos-arm64.zip` |
+| Linux AppImage | `Rivulo-0.1.20-linux-x86_64.AppImage` |
+| Linux 压缩包 | `Rivulo-0.1.20-linux-x86_64.tar.gz` |
+| Ubuntu / Debian | `Rivulo-0.1.20-linux-x86_64.deb` |
+| Fedora / RPM | `Rivulo-0.1.20-linux-x86_64.rpm` |
+
+- [命名规则](../scripts/release_names.py)供打包、官网和更新清单共用。CI 归档用文件名主体，独立签名流程的归档再加 `-signed`。发布时取归档内的原文件。保留 `aria2-next-<引擎版本>-source.tar.gz` 和 `SHA256SUMS`，不在桌面发行中上传扩展 ZIP 或 MSIX。
+- 只规范公开文件名。DEB 和 APT 元数据仍用 `amd64`，RPM 保留原包名、架构和发行号，更新协议仍用 `x64` / `arm64`。SignPath 内部文件名与配置文件保持一致。
+- 0.1.19 及更早版本按原文件名解析，不改历史附件。用 `python -B tests/release_assets.py` 和 `python -B tests/updates.py` 核对分界版本及更新签名。
 
 ## 打包与发布
 
