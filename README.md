@@ -14,6 +14,8 @@ Rivulo 是一款开源桌面下载器，内置 aria2-next，支持断点续传�
 
 从 0.1.20 起，桌面下载文件按[发行命名规范](docs/development.md#发行文件命名)使用 `Rivulo-版本-系统-架构` 作为文件名主体。Windows 安装版和便携版仅用扩展名区分。历史版本保留原名。
 
+从 0.1.21 起，Windows 安装向导会显示安装步骤和目标目录。重新运行同版本安装包可选择修复或卸载，安装失败时可查看日志或复制诊断信息。
+
 从 0.1.18 起，Windows 安装包使用 `Rivulo` 作为产品名和发布者。安装版的通知快捷方式显示为 `Rivulo`，便携版显示为 `Rivulo Portable`。浏览器本机通信仍使用 `io.github.farnaherry.rivulo`。
 
 从 0.1.6 起，可在「设置 → 关于」检查更新。Windows 安装版、macOS 应用和 Linux AppImage 支持下载并验证更新，确认后安装并重启。0.1.5 及更早版本需先[手动升级](docs/user-guide.md#安装与更新)。
@@ -34,7 +36,7 @@ Windows 用户卸载前可在「浏览器扩展」点击「断开所有浏览器
 
 ## 更多文档
 
-[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建（HuxerUI 0.10.0）](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
+[任务管理与设置](docs/user-guide.md#管理下载) · [命令行与 MCP](docs/cli.md) · [从源码构建（HuxerUI 775ab77）](https://github.com/FarnaHerry/rivulo/blob/main/docs/development.md)
 
 ## 许可证
 

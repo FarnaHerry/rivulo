@@ -6,6 +6,8 @@
 
 从[下载页](https://farnaherry.github.io/rivulo/)或 [GitHub Releases](https://github.com/FarnaHerry/rivulo/releases/latest) 获取对应平台的文件，可用同一版本的 `SHA256SUMS` 校验。安装包和便携版都已包含 aria2-next。
 
+从 0.1.21 起，Windows 安装向导会显示安装位置、所需空间和可用空间。首次安装时可选择创建桌面快捷方式。再次打开同版本安装包可修复或卸载 Rivulo。安装失败时可以查看日志或复制诊断信息。
+
 0.1.5 及更早版本的「查看更新」只会打开发行页，首次升级需手动安装。手动升级前先从托盘退出 Rivulo，再运行安装程序或替换整个便携版目录，保留[状态目录](#配置与任务记录)和下载文件。
 
 新版默认在启动时向 Rivulo 的 GitHub Pages 查询稳定版清单。可在「设置 → 关于」关闭自动检查，也可随时点击「检查更新」。自动检查不会自行下载安装包。

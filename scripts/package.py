@@ -60,16 +60,21 @@ def digest(path):
 
 
 def windows_release():
-    builds = []
-    for exe in (ROOT / "target").glob(f"{ARCH}-windows-msvc/*/bin/rivulo.exe"):
-        result = exe.parents[1] / "result.json"
-        if result.is_file():
+    # Newer mcpp shares .build across targets. CI still uses the per-platform layout.
+    builds = set()
+    for layout in (".build", f"{ARCH}-windows-msvc"):
+        for exe in (ROOT / "target" / layout).glob("*/bin/rivulo.exe"):
+            result = exe.parents[1] / "result.json"
+            if not result.is_file():
+                continue
             data = json.loads(result.read_text(encoding="utf8"))["data"]
-            if data["status"] == "ok" and data["configuration"]["profile"] == "release":
-                builds.append(exe)
+            config = data["configuration"]
+            if (data["status"] == "ok" and config["profile"] == "release"
+                    and config["triple"] == f"{ARCH}-pc-windows-msvc"):
+                builds.add(exe.resolve())
     if len(builds) != 1:
         raise SystemExit(f"Expected one successful {ARCH} release build")
-    return builds[0]
+    return builds.pop()
 
 
 def check_windows_updater(image, *, store):

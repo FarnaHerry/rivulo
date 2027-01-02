@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -15,6 +16,31 @@ import sign_windows
 
 
 class SigningTest(unittest.TestCase):
+    def test_windows_release_layouts(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(package, "ROOT", Path(tmp)):
+            def build(folder, *, profile="release", status="ok", arch=package.ARCH):
+                output = Path(tmp) / "target" / folder
+                (output / "bin").mkdir(parents=True)
+                exe = output / "bin/rivulo.exe"
+                exe.touch()
+                config = {"profile": profile, "triple": f"{arch}-pc-windows-msvc"}
+                result = {"data": {"configuration": config, "status": status}}
+                (output / "result.json").write_text(json.dumps(result), encoding="utf8")
+                return exe.resolve()
+
+            build(".build/dev", profile="dev")
+            build(".build/failed", status="failed")
+            build(".build/other", arch="i686")
+            with self.assertRaises(SystemExit):
+                package.windows_release()
+            legacy = build(f"{package.ARCH}-windows-msvc/legacy")
+            self.assertEqual(package.windows_release(), legacy)
+            current = build(".build/current")
+            with self.assertRaises(SystemExit):
+                package.windows_release()
+            legacy.unlink()
+            self.assertEqual(package.windows_release(), current)
+
     def test_installer_preflight(self):
         shell = package.SETUP_BUILD / "shell"
         ns = {"w": "http://wixtoolset.org/schemas/v4/wxs"}
@@ -32,11 +58,30 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(variables["HuxerUIMsiUpgradeCode"], msi.find("w:Package", ns).get("UpgradeCode"))
         self.assertEqual(variables["HuxerUIApplications"], rf"{package.PROGRAM};engines\{package.ENGINE}")
         self.assertEqual(variables["HuxerUIAppClosePolicy"], "close")
+        self.assertEqual(variables["CreateDesktopShortcut"], "0")
+        self.assertEqual((shell / "app.ico").read_bytes(), (ROOT / "assets/rivulo.ico").read_bytes())
+        self.assertIsNotNone(msi.find("w:Package/w:MajorUpgrade", ns))
+        shortcut = msi.find("w:Package/w:Feature[@Id='DesktopShortcut']/w:Level", ns)
+        self.assertEqual(shortcut.get("Condition"), "CREATE_DESKTOP_SHORTCUT = 1")
         location = msi.find(".//w:SetProperty[@Id='ARPINSTALLLOCATION']", ns)
         self.assertEqual(location.get("Value"), "[INSTALLFOLDER]")
         properties = {p.get("Name"): p.get("Value") for p in bundle.findall(".//w:MsiProperty", ns)}
         self.assertEqual(properties["MSIRESTARTMANAGERCONTROL"], "Disable")
         self.assertEqual(properties["INSTALLFOLDER"], "[InstallFolder]")
+        self.assertEqual(properties["CREATE_DESKTOP_SHORTCUT"], "[CreateDesktopShortcut]")
+
+    def test_installer_resources(self):
+        catalogs = package.SETUP_BUILD / "shell/installer-resources"
+        for locale in ("strings", "strings-zh"):
+            with self.subTest(locale=locale):
+                folder = catalogs / locale
+                messages = (folder / "common.properties").read_text("utf8")
+                self.assertNotIn("@PROJECT_NAME@", messages)
+                self.assertIn("Rivulo", messages)
+                for key in ("repair", "uninstall", "show_log", "copy_details", "force_close_warning"):
+                    self.assertRegex(messages, rf"(?m)^{key} = \S")
+                hint = (folder / "rivulo.properties").read_text("utf8")
+                self.assertRegex(hint, r"(?m)^tray_hint = .*Rivulo")
 
     def test_signing_scope(self):
         stem = f"Rivulo-{package.VERSION}-windows-x86_64"

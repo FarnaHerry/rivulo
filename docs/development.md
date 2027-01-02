@@ -20,7 +20,7 @@ mcpp build
 mcpp run
 ```
 
-- [setup_hui.py](../scripts/setup_hui.py) 将 [HuxerUI 0.10.0](https://github.com/HuxerUI/HuxerUI/tree/db19c1703c98196d5fcdba41f542a964e6dc285d) 和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
+- [setup_hui.py](../scripts/setup_hui.py) 将 [HuxerUI 775ab77](https://github.com/HuxerUI/HuxerUI/tree/775ab771f72b65fd5207bac6029cced299286da1)（v0.10.0 之后的提交）和 Lib-DesktopUpdater 的固定提交检出到 `.deps/`，可复用相邻仓库的 Git 对象。脚本在私有副本中关闭通用 WiX 分发插件，让更新库使用同一套框架。只接入 WiX、macOS ditto 和 AppImage 原生更新流程，通用归档解压入口返回不支持。
 - [fetch_engine.py](../scripts/fetch_engine.py) 按[上游校验清单](../engines/checksums.sha256)下载本机引擎并验证 SHA-256。程序优先检查可执行文件旁的 `engines/`，开发构建也检查仓库根目录的 `engines/`。重新构建不会自动升级引擎。
 - Linux 通知使用 GTK 已链接的 GIO。默认构建从与 HuxerUI 相同版本的 `xim:glib` 读取头文件。使用 `--sysroot path:/` 时由系统 `pkg-config` 查找 GLib 开发包。
 - Debug 版支持桌面多开，后续实例使用 `debug-2/`、`debug-3/` 等独立状态目录。测试时可设置 `RIVULO_STATE_DIR` 隔离[用户数据](user-guide.md#配置与任务记录)。
@@ -72,9 +72,10 @@ Linux CI 使用独立的 Chrome for Testing 配置验证当前桌面端与固定
 
 ## 打包与发布
 
-[桌面工作流](../.github/workflows/desktop.yml) 列出各平台依赖和完整命令。每个平台使用仅含一个目标构建的干净目录。Windows 和 macOS 运行 `mcpp build --release`，Linux 运行 `mcpp build --release --sysroot path:/` 链接系统 GTK。然后运行 `python scripts/package.py`，产物位于 `target/dist/`。
+[桌面工作流](../.github/workflows/desktop.yml) 列出各平台依赖和完整命令。每个平台使用仅含一个目标构建的干净目录。Windows 和 macOS 运行 `mcpp build --release`，Linux 运行 `mcpp build --release --sysroot path:/` 链接系统 GTK。然后运行 `python scripts/package.py`，产物位于 `target/dist/`。Windows 打包会在 `target/.build/` 和旧版 `target/x86_64-windows-msvc/` 下按 `result.json` 检查目标平台和构建状态。如果同时存在多个匹配的 Release 构建，请用干净的构建目录重新打包。
 
 - Windows 安装器需 Visual Studio 2022 或更新版本的 C++ 桌面开发组件、CMake 3.24+ 和 .NET 6 或更高版本运行时。HuxerUI 会验证并恢复 WiX v5 依赖。仅 MSI 额外包含 `rivulo.msi-install` 标记，防止便携版启动安装器。
+- Windows 安装向导复用上游的分步导航、安装选项和诊断界面。交互模式下，同版本提供修复和卸载，检测到旧版本时显示更新选项。Rivulo 保留自己的明暗配色、应用图标、托盘退出提示和强制关闭警示色。
 - Windows Setup 在执行 MSI 前按已登记的安装目录检查 `rivulo.exe` 和 `engines\aria2-next.exe`。界面允许取消、重试或请求关闭，强制关闭需单独确认。静默和被动安装只请求正常退出，进程仍在运行时返回错误 32。直接运行 MSI 会绕过这项检查。
   常规构建不签名。SignPath 获批后按 [Code signing policy](code-signing.md) 单独构建 Windows 签名包，发布说明附上政策链接。
 - Microsoft Store MSIX 使用 x64 Windows、Windows 11 SDK（含 MakeAppx 和 mt.exe）、Node.js 和 sharp。首次运行 `npm install --prefix target/brand sharp@0.34.5`。运行 `python scripts/setup_hui.py` 后执行 `mcpp build --release --features Lib-DesktopUpdater/store-managed` 和 `python scripts/package_msix.py`，生成未签名包到 `target/dist-msix/`。这个构建保留版本检查，排除普通版安装交接代码，随包提供 Windows 商店版帮助。两种构建共用输出目录，切回普通版打包前须重新执行 `mcpp build --release`。
